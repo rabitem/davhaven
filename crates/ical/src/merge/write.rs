@@ -67,7 +67,7 @@ pub fn merge_event(
         Some(calendar) => calendar.root.clone(),
         None => new_root()?,
     };
-    let floating = Zone::from_tz(context.default_zone.tz());
+    let floating = Zone::from_name(context.default_zone);
     let zones = Zones::for_tree(&root, floating.clone());
     let index = target_component(&mut root, patch, context, &zones)?;
     {

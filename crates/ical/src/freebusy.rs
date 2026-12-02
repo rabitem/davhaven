@@ -130,7 +130,7 @@ fn busy_periods_impl(
     let mut compact_at = COMPACT_AT;
     for calendar in calendars {
         let root = &calendar.root;
-        let zones = Zones::for_tree(root, Zone::from_tz(floating_zone.tz()));
+        let zones = Zones::for_tree(root, Zone::from_name(floating_zone));
         let mut engine = Engine::new(&zones, limits, budget)
             .with_steps(steps)
             .without_instance_limit();

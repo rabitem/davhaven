@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn the_rule_until_is_converted_to_the_zone_of_the_start() {
-        let berlin = Zone::from_tz(chrono_tz::Europe::Berlin);
+        let berlin = Zone::from_name(davhaven_domain::TimeZoneName::parse("Europe/Berlin").unwrap());
         let mut daily = rule(ICalendarFrequency::Daily);
         // 2027-03-05T09:00:00Z is 10:00 in Berlin (CET).
         daily.until = Some(partial_from_local(local(2027, 3, 5, 9), true, true).unwrap());

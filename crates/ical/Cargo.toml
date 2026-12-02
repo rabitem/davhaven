@@ -13,13 +13,14 @@ publish.workspace = true
 davhaven-domain.workspace = true
 calcard.workspace = true
 chrono.workspace = true
-chrono-tz.workspace = true
+jiff.workspace = true
 hmac.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+chrono-tz.workspace = true
 proptest.workspace = true
 
 [lints]

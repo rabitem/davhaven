@@ -16,9 +16,7 @@ use calcard::icalendar::{
     ICalendarValueType, Uri,
 };
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeDelta, Timelike, Utc};
-use davhaven_domain::{
-    CalendarUserAddress, ComponentKind, CuType, EventTime, PartStat, Role, ScheduleAgent, TimeZoneName,
-};
+use davhaven_domain::{CalendarUserAddress, ComponentKind, CuType, EventTime, PartStat, Role, ScheduleAgent};
 
 use crate::error::IcalError;
 use crate::zones::Zones;
@@ -688,11 +686,6 @@ pub(crate) fn is_schedule_param(name: &Param) -> bool {
         name,
         Param::ScheduleAgent | Param::ScheduleForceSend | Param::ScheduleStatus
     )
-}
-
-/// The zone name of a resolved IANA zone, for `EventTime`.
-pub(crate) fn zone_name(zone: chrono_tz::Tz) -> Option<TimeZoneName> {
-    TimeZoneName::parse(zone.name()).ok()
 }
 
 #[cfg(test)]
