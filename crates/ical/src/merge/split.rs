@@ -75,7 +75,7 @@ pub fn merge_event_split(
         return Err(invalid("the continuation of a series needs a UID of its own"));
     }
     let root = &existing.root;
-    let zones = Zones::for_tree(root, Zone::from_tz(context.default_zone.tz()));
+    let zones = Zones::for_tree(root, Zone::from_name(context.default_zone));
     let rid = Moment::from_event_time(rid_time);
     let master = master_index(root).ok_or_else(|| invalid("the object has no master component"))?;
     let existing_override = override_index(root, &zones, &rid);

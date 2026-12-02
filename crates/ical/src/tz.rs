@@ -14,10 +14,10 @@ use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use davhaven_domain::{IcalLimits, TimeZoneName};
 
 use crate::calendar::{
-    Kind, Moment, Node, Param, Prop, contain, entry_moment, entry_moments, entry_periods, text_entry, zone_name,
+    Kind, Moment, Node, Param, Prop, contain, entry_moment, entry_moments, entry_periods, text_entry,
 };
 use crate::error::{IcalError, LimitKind};
-use crate::zones::{Zone, ZoneError};
+use crate::zones::{IANA_DB, Zone, ZoneError};
 
 /// The longest span a rendered `VTIMEZONE` may cover, in seconds (250 years).
 const MAX_RENDER_SPAN: i64 = 250 * 366 * 86_400;
@@ -74,7 +74,7 @@ fn resolve(tzid: &str) -> Option<TimeZoneName> {
     }
     // Display names such as "(UTC+01:00) Amsterdam, Berlin, Bern, Rome, Stockholm, Vienna" and older aliases.
     match CalendarTz::from_str(tzid) {
-        Ok(CalendarTz::Tz(zone)) => zone_name(zone),
+        Ok(CalendarTz::Tz(zone)) => TimeZoneName::parse(zone.name()).ok(),
         _ => None,
     }
 }
@@ -84,11 +84,8 @@ fn iana(text: &str) -> Option<TimeZoneName> {
     if let Ok(zone) = TimeZoneName::parse(text) {
         return Some(zone);
     }
-    chrono_tz::TZ_VARIANTS
-        .iter()
-        .find(|zone| zone.name().eq_ignore_ascii_case(text))
-        .copied()
-        .and_then(zone_name)
+    let zone = IANA_DB.get(text).ok()?;
+    TimeZoneName::parse(zone.iana_name()?).ok()
 }
 
 /// Reads the value of the `CALDAV:calendar-timezone` property (RFC 4791 section 5.2.2): an iCalendar object that
@@ -128,9 +125,7 @@ pub fn calendar_timezone(ics: &str, limits: &IcalLimits) -> Result<TimeZoneName,
         .text(&Prop::Tzid)
         .ok_or_else(|| IcalError::invalid("the VTIMEZONE has no TZID"))?;
     match crate::zones::resolve_zone(&tzid, Some(definition)) {
-        Ok(Some(Zone::Iana(zone))) => {
-            zone_name(zone).ok_or_else(|| IcalError::invalid("the time zone is not one the server knows"))
-        }
+        Ok(Some(Zone::Iana(name, _))) => Ok(name),
         Ok(Some(Zone::Custom(_)) | None) => Err(IcalError::invalid(
             "the time zone is not one the server knows; use the name of an IANA time zone as its TZID",
         )),

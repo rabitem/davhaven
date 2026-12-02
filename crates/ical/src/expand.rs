@@ -62,7 +62,7 @@ pub fn expand_in_zone(
     floating_zone: TimeZoneName,
 ) -> Result<Vec<Instance>, IcalError> {
     range.validate_bounded(limits)?;
-    let zones = Zones::for_tree(&calendar.root, Zone::from_tz(floating_zone.tz()));
+    let zones = Zones::for_tree(&calendar.root, Zone::from_name(floating_zone));
     let mut engine = Engine::new(&zones, limits, Budget::new(limits));
     let occurrences = engine.expand(&calendar.root, range)?;
     Ok(occurrences

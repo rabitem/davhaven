@@ -55,7 +55,7 @@ pub(crate) fn evaluate(
     let root = &calendar.root;
     let mut matcher = Matcher {
         root,
-        zones: Zones::for_tree(root, Zone::from_tz(zone.tz())),
+        zones: Zones::for_tree(root, Zone::from_name(zone)),
         limits,
         budget: Budget::new(limits),
         cache: HashMap::new(),

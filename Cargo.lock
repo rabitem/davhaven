@@ -963,6 +963,7 @@ dependencies = [
  "chrono-tz",
  "davhaven-domain",
  "hmac",
+ "jiff",
  "proptest",
  "sha2 0.11.1",
  "thiserror",

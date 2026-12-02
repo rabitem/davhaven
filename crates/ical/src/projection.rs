@@ -102,7 +102,7 @@ pub fn project_in_zone(
             "expand cannot be combined with limit-recurrence-set",
         ));
     }
-    let zones = Zones::for_tree(&calendar.root, Zone::from_tz(floating_zone.tz()));
+    let zones = Zones::for_tree(&calendar.root, Zone::from_name(floating_zone));
     let mut root = calendar.root.clone();
     if let Some(range) = &projection.expand {
         range.validate_bounded(limits)?;
