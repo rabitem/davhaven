@@ -56,7 +56,7 @@ jobs:
         --cpu-shares 256 --oom-score-adj 500 --pids-limit 8192
     services:
       postgres:
-        image: postgres:18@sha256:a47637053e65dc7112aeb7353feb8b87954982ad5fd4524908c284d90d71b5e3
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: davhaven
           POSTGRES_PASSWORD: davhaven
@@ -104,7 +104,7 @@ jobs:
         --cpu-shares 256 --oom-score-adj 500 --pids-limit 8192
     services:
       postgres:
-        image: postgres:18@sha256:a47637053e65dc7112aeb7353feb8b87954982ad5fd4524908c284d90d71b5e3
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: davhaven
           POSTGRES_PASSWORD: davhaven
@@ -207,7 +207,7 @@ jobs:
     # the workspace run on it, so a migration or query that needs a newer server fails here before an operator meets it.
     services:
       postgres:
-        image: postgres:15-bookworm@sha256:4b2775e94137da7de72fc6c1f96c274f18e4c405a11e59146409ee9cc8df82be
+        image: postgres:15-bookworm@sha256:0cb925629e7eb35c77276f3165440d1670c35c2ddbe92b346c579299b75a520f
         env:
           POSTGRES_USER: davhaven
           POSTGRES_PASSWORD: davhaven
@@ -252,7 +252,7 @@ jobs:
         --cpu-shares 256 --oom-score-adj 500 --pids-limit 8192
     services:
       postgres:
-        image: postgres:18@sha256:a47637053e65dc7112aeb7353feb8b87954982ad5fd4524908c284d90d71b5e3
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: davhaven
           POSTGRES_PASSWORD: davhaven

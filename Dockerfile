@@ -28,7 +28,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo build --release --locked -p davhaven-server --bin davhaven \
     && install -D -m 0755 target/release/davhaven /out/davhaven
 
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:532c7a94f9e96ba9db75eb9388f4227751131c7cb0a411d1a8521af4096135de
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea
 ARG REVISION
 LABEL org.opencontainers.image.title="davhaven" \
       org.opencontainers.image.description="A multi-tenant CalDAV and scheduling server" \

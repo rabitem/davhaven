@@ -109,7 +109,7 @@ jobs:
       digest: ${{ steps.push.outputs.digest }}
     env:
       # The SQL client and the server of the smoke test.
-      POSTGRES_IMAGE: postgres:18@sha256:a47637053e65dc7112aeb7353feb8b87954982ad5fd4524908c284d90d71b5e3
+      POSTGRES_IMAGE: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
       # Names the builder and labels everything this run creates in the Docker daemon (containers, networks, volumes).
       RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:

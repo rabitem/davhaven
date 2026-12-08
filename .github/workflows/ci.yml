@@ -207,7 +207,7 @@ jobs:
     # of the tests are small).
     services:
       postgres:
-        image: postgres:18@sha256:a47637053e65dc7112aeb7353feb8b87954982ad5fd4524908c284d90d71b5e3
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: davhaven
           POSTGRES_PASSWORD: davhaven
@@ -281,7 +281,7 @@ jobs:
         --cpu-shares 256 --oom-score-adj 500 --pids-limit 8192
     services:
       postgres:
-        image: postgres:18@sha256:a47637053e65dc7112aeb7353feb8b87954982ad5fd4524908c284d90d71b5e3
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: davhaven
           POSTGRES_PASSWORD: davhaven
