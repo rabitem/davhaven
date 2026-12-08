@@ -49,11 +49,11 @@ davhaven-wire = { path = "crates/wire" }
 # Async runtime and HTTP stack.
 async-trait = "=0.1.92"
 axum = { version = "=0.8.9", features = ["http2", "macros"] }
-bytes = "=1.12.1"
+bytes = "=1.12.2"
 futures = "=0.3.34"
 http = "=1.5.0"
 http-body-util = "=0.1.5"
-hyper = { version = "=1.12.0", features = ["http1", "http2", "server"] }
+hyper = { version = "=1.13.0", features = ["http1", "http2", "server"] }
 hyper-util = { version = "=0.1.21", features = ["http1", "http2", "server", "server-auto", "server-graceful", "service", "tokio"] }
 tokio = "=1.54.1"
 tokio-util = "=0.7.20"
@@ -63,8 +63,8 @@ tower-http = { version = "=0.7.1", features = ["catch-panic", "cors", "limit", "
 # Serialization, schemas and contracts.
 schemars = { version = "=1.2.3", features = ["chrono04", "url2", "uuid1"] }
 serde = { version = "=1.0.229", features = ["derive"] }
-serde-saphyr = "=2.1.1"
-serde_json = "=1.0.154"
+serde-saphyr = "=2.2.0"
+serde_json = "=1.0.157"
 toml = "=1.2.0"
 utoipa = { version = "=6.0.0", features = ["chrono", "macros", "uuid"] }
 utoipa-axum = "=0.3.0"
@@ -76,19 +76,19 @@ chrono = { version = "=0.4.45", default-features = false, features = ["clock", "
 chrono-tz = { version = "=0.10.4", features = ["serde"] }
 humantime-serde = "=1.1.1"
 ipnet = { version = "=2.12.2", features = ["serde"] }
-lettre = { version = "=0.11.23", default-features = false, features = ["builder"] }
+lettre = { version = "=0.11.24", default-features = false, features = ["builder"] }
 minijinja = { version = "=3.1.0", features = ["fuel", "json", "loop_controls", "serde", "urlencode"] }
 percent-encoding = "=2.3.2"
 quick-xml = "=0.42.0"
-rmcp = { version = "=3.9.0", default-features = false, features = ["macros", "schemars", "server", "transport-streamable-http-server"] }
+rmcp = { version = "=3.12.0", default-features = false, features = ["macros", "schemars", "server", "transport-streamable-http-server"] }
 rrule = "=0.14.0"
-url = { version = "=2.5.8", features = ["serde"] }
-uuid = { version = "=1.29.2", features = ["serde", "v5", "v7"] }
+url = { version = "=2.5.9", features = ["serde"] }
+uuid = { version = "=1.29.3", features = ["serde", "v5", "v7"] }
 
 # Storage, mail and outbound HTTP. TLS is rustls with the ring provider only (R11).
 reqwest = { version = "=0.13.5", default-features = false, features = ["http2", "rustls-no-provider"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["logging", "ring", "std", "tls12"] }
-sqlx = { version = "=0.9.0", default-features = false, features = ["chrono", "derive", "json", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "uuid"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["chrono", "derive", "json", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "uuid"] }
 
 # Security.
 argon2 = "=0.6.0"
@@ -100,10 +100,10 @@ ring = { version = "=0.17.14", default-features = false, features = ["alloc"] }
 secrecy = { version = "=0.10.3", features = ["serde"] }
 sha2 = "=0.11.1"
 subtle = "=2.6.1"
-zeroize = { version = "=1.9.1", features = ["derive"] }
+zeroize = { version = "=1.9.2", features = ["derive"] }
 
 # Errors, configuration and command line.
-clap = { version = "=4.6.7", features = ["derive", "env"] }
+clap = { version = "=4.6.9", features = ["derive", "env"] }
 figment = { version = "=0.10.19", features = ["env", "toml"] }
 thiserror = "=2.0.21"
 
