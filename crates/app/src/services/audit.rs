@@ -1,8 +1,8 @@
 //! Audit events.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use davhaven_domain::RequestContext;
+use davhaven_domain::time::UtcInstant;
 use davhaven_wire::{AuditEventView, Page};
 
 use super::common::PageRequest;
@@ -16,9 +16,9 @@ pub struct AuditFilter {
     /// Only this target, as `kind:id`.
     pub target: Option<String>,
     /// Only events at or after this time.
-    pub since: Option<DateTime<Utc>>,
+    pub since: Option<UtcInstant>,
     /// Only events before this time.
-    pub until: Option<DateTime<Utc>>,
+    pub until: Option<UtcInstant>,
 }
 
 /// Reading the audit log. Writing happens inside the transaction of the audited change.

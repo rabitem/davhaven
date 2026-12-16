@@ -13,7 +13,7 @@
 
 use core::fmt;
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CredentialKind, ExternalAccountId, TenantId, WebhookId};
 use secrecy::SecretString;
 use uuid::Uuid;
@@ -278,7 +278,7 @@ pub trait ProfileSigner: Send + Sync {
     /// # Errors
     ///
     /// [`PortError`] of kind `Invalid` for an empty profile and `Internal` when the signature cannot be made.
-    fn sign(&self, profile: &[u8], signed_at: DateTime<Utc>) -> Result<Vec<u8>, PortError>;
+    fn sign(&self, profile: &[u8], signed_at: UtcInstant) -> Result<Vec<u8>, PortError>;
 }
 
 #[cfg(test)]

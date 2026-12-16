@@ -147,7 +147,7 @@ fn build_manual(_context: PluginContext, config: serde_json::Value) -> Building 
 
 #[cfg(test)]
 mod tests {
-    use chrono::{DateTime, TimeZone, Utc};
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{CalendarId, ExternalPolicy, PrincipalId, TenantId, TenantSettings};
     use davhaven_ports::testing::{FixedHasher, FixedKeyRing, ManualClock, PlainSealer, SeqIds};
     use davhaven_ports::{BusyPeriod, ConfigTree, RunMode};
@@ -156,8 +156,8 @@ mod tests {
 
     use super::*;
 
-    fn at(hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 5, 4, hour, 0, 0).unwrap()
+    fn at(hour: u32) -> UtcInstant {
+        UtcInstant::from_fields(2027, 5, 4, hour, 0, 0).unwrap()
     }
 
     fn tenant(edit: impl FnOnce(&mut TenantSettings)) -> PolicyTenant {

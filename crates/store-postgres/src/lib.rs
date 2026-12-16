@@ -12,4 +12,6 @@ pub mod migrate;
 pub mod plugin;
 mod pool_metrics;
 mod repos;
+mod time;
 mod tx;
+pub use time::PgInstant;

@@ -4,7 +4,7 @@
 //! `oauth_tokens` (`SealAad::external_account_tokens`), so a sealed value cannot be moved to another account and cannot be
 //! opened as anything else. The plaintext lives in zeroizing buffers for as long as it takes to seal or open it.
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{ExternalAccountId, TenantId};
 use davhaven_ports::{OAuthTokens, SealAad, Sealed};
 use secrecy::{ExposeSecret, SecretString};
@@ -22,7 +22,7 @@ struct Document {
     refresh_token: Option<String>,
     #[serde(default)]
     #[zeroize(skip)]
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<UtcInstant>,
     #[serde(default)]
     #[zeroize(skip)]
     scope: Option<String>,
@@ -106,7 +106,7 @@ mod tests {
         OAuthTokens {
             access_token: SecretString::from("ya29.access"),
             refresh_token: Some(SecretString::from("1//refresh")),
-            expires_at: DateTime::from_timestamp(1_800_000_000, 0),
+            expires_at: UtcInstant::from_timestamp(1_800_000_000, 0),
             scope: Some("calendar.readonly".to_owned()),
         }
     }

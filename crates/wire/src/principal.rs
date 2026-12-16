@@ -4,7 +4,7 @@
 //! immutable `name` (the login local-part); every view also carries the id and the DAV URL of the principal
 //! resource.
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarUserAddress, Email, Locale, PrincipalId, PrincipalKind, PrincipalName, PrincipalStatus, TimeZoneName,
 };
@@ -53,9 +53,11 @@ pub struct PrincipalView {
     #[schema(value_type = String)]
     pub dav_url: Url,
     /// When the principal was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
     /// When the principal was last changed.
-    pub updated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: UtcInstant,
     /// The optimistic concurrency counter; the `ETag` is derived from it.
     pub version: i64,
 }

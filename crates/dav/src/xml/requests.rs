@@ -8,9 +8,9 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, NaiveDateTime, Utc};
 use davhaven_app::services::{NS_CALDAV, NS_DAV, PropertyName};
 use davhaven_domain::DavLimits;
+use davhaven_domain::time::{CivilTime, UtcInstant};
 use davhaven_http::problem::{EdgeProblem, ProblemCode};
 use davhaven_ical::filter::TimeRange;
 use davhaven_ical::projection::{ComponentSelection, Projection, PropSelection};
@@ -283,7 +283,7 @@ pub fn parse_make_collection_root(root: &Element, kind: MakeKind) -> Result<Make
 }
 
 /// Reads an iCalendar UTC date-time (`20260101T093000Z`).
-pub fn parse_utc(text: &str) -> Option<DateTime<Utc>> {
+pub fn parse_utc(text: &str) -> Option<UtcInstant> {
     let bytes = text.as_bytes();
     let shaped = bytes.len() == 16
         && bytes.get(8) == Some(&b'T')
@@ -295,14 +295,14 @@ pub fn parse_utc(text: &str) -> Option<DateTime<Utc>> {
     if !shaped {
         return None;
     }
-    NaiveDateTime::parse_from_str(text.get(..15)?, "%Y%m%dT%H%M%S")
+    CivilTime::strptime("%Y%m%dT%H%M%S", text.get(..15)?)
         .ok()
-        .map(|naive| naive.and_utc())
+        .and_then(UtcInstant::from_utc)
 }
 
 /// Formats an instant as an iCalendar UTC date-time.
-pub fn format_utc(instant: DateTime<Utc>) -> String {
-    instant.format("%Y%m%dT%H%M%SZ").to_string()
+pub fn format_utc(instant: UtcInstant) -> String {
+    instant.strftime("%Y%m%dT%H%M%SZ").to_string()
 }
 
 /// Reads the `start` and `end` attributes of a `time-range`, `expand` or `limit-*` element.
@@ -311,7 +311,7 @@ pub fn format_utc(instant: DateTime<Utc>) -> String {
 ///
 /// 403 `valid-filter` for a value that is not a UTC date-time.
 pub fn parse_time_range(element: &Element) -> Result<TimeRange, EdgeProblem> {
-    let bound = |name: &str| -> Result<Option<DateTime<Utc>>, EdgeProblem> {
+    let bound = |name: &str| -> Result<Option<UtcInstant>, EdgeProblem> {
         element.attribute(name).map_or(Ok(None), |text| {
             parse_utc(text.trim())
                 .map(Some)
@@ -387,7 +387,7 @@ fn parse_component_selection(element: &Element) -> Result<ComponentSelection, Ed
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
@@ -560,8 +560,8 @@ mod tests {
         assert_eq!(
             projection.limit_recurrence_set,
             Some(TimeRange::new(
-                Some(Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()),
-                Some(Utc.with_ymd_and_hms(2026, 2, 1, 0, 0, 0).unwrap())
+                Some(UtcInstant::from_fields(2026, 1, 1, 0, 0, 0).unwrap()),
+                Some(UtcInstant::from_fields(2026, 2, 1, 0, 0, 0).unwrap())
             ))
         );
         assert!(projection.expand.is_none());
@@ -581,14 +581,14 @@ mod tests {
         assert_eq!(
             projection.expand,
             Some(TimeRange::new(
-                Some(Utc.with_ymd_and_hms(2026, 3, 1, 0, 0, 0).unwrap()),
-                Some(Utc.with_ymd_and_hms(2026, 3, 8, 0, 0, 0).unwrap())
+                Some(UtcInstant::from_fields(2026, 3, 1, 0, 0, 0).unwrap()),
+                Some(UtcInstant::from_fields(2026, 3, 8, 0, 0, 0).unwrap())
             ))
         );
         assert_eq!(
             projection.limit_freebusy_set,
             Some(TimeRange::new(
-                Some(Utc.with_ymd_and_hms(2026, 3, 2, 0, 0, 0).unwrap()),
+                Some(UtcInstant::from_fields(2026, 3, 2, 0, 0, 0).unwrap()),
                 None
             ))
         );
@@ -680,7 +680,7 @@ mod tests {
     fn utc_date_times_have_exactly_the_icalendar_form() {
         assert_eq!(
             parse_utc("20260301T101500Z"),
-            Some(Utc.with_ymd_and_hms(2026, 3, 1, 10, 15, 0).unwrap())
+            Some(UtcInstant::from_fields(2026, 3, 1, 10, 15, 0).unwrap())
         );
         for bad in [
             "",
@@ -695,7 +695,7 @@ mod tests {
         ] {
             assert_eq!(parse_utc(bad), None, "{bad}");
         }
-        let instant = Utc.with_ymd_and_hms(1999, 12, 31, 23, 59, 59).unwrap();
+        let instant = UtcInstant::from_fields(1999, 12, 31, 23, 59, 59).unwrap();
         assert_eq!(format_utc(instant), "19991231T235959Z");
         assert_eq!(parse_utc(&format_utc(instant)), Some(instant));
     }

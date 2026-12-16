@@ -73,7 +73,7 @@ versions from the workspace.
 | Crate | Responsibility | May depend on (workspace crates) |
 | --- | --- | --- |
 | `domain` | Ids, natural keys, entities, `RequestContext`, `Actor`, scopes, authz (`decide`, `privileges`), `ErrorKind`, `Precondition`, `ResourcePath`, `PublicUrls`, `SyncToken`, `TenantSettings`, `ObjectIndex`, `EventData`, mail model, domain/audit event catalogs, limit structs. No I/O, no async. | – |
-| `ical` | Parse/validate/serialize (wraps calcard), index, content hash, timezone resolver, expansion, filters, free-busy, calendar-data projection, iTIP diff/build/apply, busy stripping, EventData merge. No I/O. | domain |
+| `ical` | Parse/validate/serialize (wraps calcard-next), index, content hash, timezone resolver, expansion, filters, free-busy, calendar-data projection, iTIP diff/build/apply, busy stripping, EventData merge. No I/O. | domain |
 | `ports` | Port traits, `StoreError`, `PortError`, plugin registry, `OutboxMessage`, `observe()`, system `Clock`/`IdGenerator`; `testing` feature: `ManualClock`, `SeqIds`, `FixedKeyRing`, `FixedProfileSigner`. | domain |
 | `wire` | API/MCP/webhook DTOs, `ProblemCode` table, `Page<T>`, `EventView`, webhook envelope, schema export. | domain |
 | `app` | Service traits (`services`), use-case implementations, authz fact loading, scheduling, outbox dispatcher, iMIP composer, sync engine, workers. | domain, ical, ports, wire |
@@ -114,8 +114,8 @@ crates that do not depend on it; `testkit` is a dependency of `it` and `conforma
 | Topic | Decision |
 | --- | --- |
 | Async ports | `#[async_trait]` with `Send` futures for every dyn port and service trait; injected as `Arc<dyn Trait>`. Large reads use cursor pages, not streams. |
-| Time | `chrono` + `chrono-tz` (bundled tzdb, updated by Dependabot); CLDR Windows-zone table embedded in `ical`. |
-| iCalendar | `calcard` pinned exactly, wrapped entirely in `ical` (no calcard type in any public API). Its license is checked by cargo-deny and its behaviour against the corpus in 3.5. Fallback for expansion gaps: `rrule`. |
+| Time | `jiff` for instants, civil time and elapsed durations (bundled tzdb, updated by Dependabot); CLDR Windows-zone table embedded in `ical`. |
+| iCalendar | `calcard-next` pinned exactly under the crate name `calcard`, wrapped entirely in `ical` (no calcard type in any public API). Its license is checked by cargo-deny and its behaviour against the corpus in 3.5. Fallback for expansion gaps: `rrule`. |
 | HTTP | axum + tower + hyper; DAV routes use `axum::routing::any` and dispatch on `req.method()`. |
 | XML | `quick_xml::NsReader` into typed request enums; hand-written escaping writer; no serde derive for DAV XML. |
 | DB | sqlx runtime-checked queries (`query_as` + `FromRow`), no `query!` macros, no `.sqlx` cache. |
@@ -1255,7 +1255,7 @@ Decisions that depart from the obvious choice, each with the section that descri
 | Tenant isolation | Composite primary and foreign keys plus row-level security, with the application answering 404 for anything a caller may not see; RLS is a second line of defence, not a boundary against arbitrary SQL | 2.4, 2.6, ADR-0005 |
 | Authorization | One pure decision function (`decide`) used by every protocol; protocol crates never decide; the test oracle is independent of it | 2.6, 3.2 |
 | Consistency | The store enforces the write invariant (one `sync_seq` bump and one change row per mutation); sync tokens and CTag are the same string | 2.7, ADR-0003 |
-| iCalendar handling | `calcard` wrapped entirely in `ical`; client bytes are stored verbatim and re-serialised only when the server changes an object | 2.2, 2.7, ADR-0001 |
+| iCalendar handling | `calcard-next` wrapped entirely in `ical`; client bytes are stored verbatim and re-serialised only when the server changes an object | 2.2, 2.7, ADR-0001 |
 | Credentials | Keyed hashes (HMAC with a rotating pepper) instead of a slow hash, a short-lived verification cache, and no hard lockout (exponential backoff per login and address) | 2.6, ADR-0012 |
 | RSVP links | Derived from the key ring and the token id, so a retried mail carries the same link while the outbox keeps no credential | 2.6, ADR-0007 |
 | Impersonation | No on-behalf-of delegation or per-request impersonation in 1.0; principal tokens act as their own principal | 2.6, 2.12 |

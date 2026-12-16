@@ -16,7 +16,6 @@ davhaven-http.workspace = true
 davhaven-wire.workspace = true
 axum.workspace = true
 bytes.workspace = true
-chrono.workspace = true
 url.workspace = true
 uuid.workspace = true
 

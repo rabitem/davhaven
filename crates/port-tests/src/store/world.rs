@@ -8,7 +8,7 @@
 use core::fmt::{Debug, Display};
 use std::sync::Arc;
 
-use chrono::{DateTime, TimeZone, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     ApiToken, AppPassword, AttendeeRef, Binding, Calendar, CalendarId, CalendarKind, CalendarSlug, CalendarUserAddress,
     Classification, ComponentKind, ContentHash, DomainName, ETag, Email, ExternalKey, FeedMode, FeedToken, Grant,
@@ -50,25 +50,23 @@ pub(super) fn nobody() -> TenantId {
 }
 
 /// A placeholder for the timestamps the store owns.
-pub(super) fn epoch() -> DateTime<Utc> {
-    DateTime::UNIX_EPOCH
+pub(super) fn epoch() -> UtcInstant {
+    UtcInstant::UNIX_EPOCH
 }
 
 /// An instant long before any clock a test uses (2000-01-01).
-pub(super) fn long_ago() -> DateTime<Utc> {
-    DateTime::from_timestamp(946_684_800, 0).unwrap_or(DateTime::UNIX_EPOCH)
+pub(super) fn long_ago() -> UtcInstant {
+    UtcInstant::from_timestamp(946_684_800, 0).unwrap_or(UtcInstant::UNIX_EPOCH)
 }
 
 /// An instant long after any clock a test uses (2200-01-01).
-pub(super) fn far_future() -> DateTime<Utc> {
-    DateTime::from_timestamp(7_258_118_400, 0).unwrap_or(DateTime::UNIX_EPOCH)
+pub(super) fn far_future() -> UtcInstant {
+    UtcInstant::from_timestamp(7_258_118_400, 0).unwrap_or(UtcInstant::UNIX_EPOCH)
 }
 
 /// An hour on 2027-03-01, for the intervals of events.
-pub(super) fn at(hour: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 3, 1, hour, 0, 0)
-        .single()
-        .unwrap_or(DateTime::UNIX_EPOCH)
+pub(super) fn at(hour: u32) -> UtcInstant {
+    UtcInstant::from_fields(2027, 3, 1, hour, 0, 0).unwrap_or(UtcInstant::UNIX_EPOCH)
 }
 
 /// Opens a read-write transaction of a tenant.

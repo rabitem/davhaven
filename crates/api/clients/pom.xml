@@ -17,8 +17,8 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>17</maven.compiler.release>
-    <openapi-generator.version>7.26.0</openapi-generator.version>
-    <jackson.version>2.22.4</jackson.version>
+    <openapi-generator.version>7.27.0</openapi-generator.version>
+    <jackson.version>2.23.0</jackson.version>
     <!-- The document under test; smoke.sh passes the absolute path. -->
     <openapi.spec>${project.basedir}/../../../docs/openapi.json</openapi.spec>
   </properties>

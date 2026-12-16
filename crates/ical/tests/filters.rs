@@ -7,8 +7,8 @@
     reason = "the helpers of an integration test crate are not covered by allow-unwrap-in-tests"
 )]
 
-use chrono::{DateTime, TimeZone, Utc};
 use davhaven_domain::IcalLimits;
+use davhaven_domain::time::UtcInstant;
 use davhaven_ical::filter::{
     CalendarFilter, Collation, CompFilter, ParamFilter, PropFilter, TextMatch, TimeRange, matches, validate_filter,
 };
@@ -34,11 +34,11 @@ fn calendar(text: &str) -> ParsedCalendar {
         .calendar
 }
 
-fn at(hour: u32, minute: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 3, 1, hour, minute, 0).unwrap()
+fn at(hour: u32, minute: u32) -> UtcInstant {
+    UtcInstant::from_fields(2027, 3, 1, hour, minute, 0).unwrap()
 }
 
-fn range(from: DateTime<Utc>, until: DateTime<Utc>) -> TimeRange {
+fn range(from: UtcInstant, until: UtcInstant) -> TimeRange {
     TimeRange::new(Some(from), Some(until))
 }
 
@@ -411,7 +411,7 @@ fn a_free_busy_component_matches_by_its_own_period() {
 #[test]
 fn a_property_time_range_checks_the_instant_of_the_property() {
     let team = calendar(TEAM);
-    let start_in = |from: DateTime<Utc>, until: DateTime<Utc>| {
+    let start_in = |from: UtcInstant, until: UtcInstant| {
         event_with(vec![PropFilter {
             time_range: Some(range(from, until)),
             ..prop("DTSTART")
@@ -498,7 +498,7 @@ fn valid_filters_are_accepted() {
     }
     // Exactly ten years, and exactly max_nesting levels (the root and three below it), are allowed.
     let ten_years = root(vec![CompFilter {
-        time_range: Some(range(at(0, 0), Utc.with_ymd_and_hms(2037, 3, 1, 0, 0, 0).unwrap())),
+        time_range: Some(range(at(0, 0), UtcInstant::from_fields(2037, 3, 1, 0, 0, 0).unwrap())),
         ..comp("VEVENT")
     }]);
     assert!(validate_filter(&ten_years, &limits()).is_ok());
@@ -542,13 +542,13 @@ fn filters_that_are_not_valid_are_refused_with_the_filter_precondition() {
     }]);
     let nameless = root(vec![comp(" ")]);
     let too_long = root(vec![CompFilter {
-        time_range: Some(range(at(0, 0), Utc.with_ymd_and_hms(2040, 1, 1, 0, 0, 0).unwrap())),
+        time_range: Some(range(at(0, 0), UtcInstant::from_fields(2040, 1, 1, 0, 0, 0).unwrap())),
         ..comp("VEVENT")
     }]);
     let before_the_minimum = root(vec![CompFilter {
         time_range: Some(range(
-            Utc.with_ymd_and_hms(1800, 1, 1, 0, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(1800, 1, 2, 0, 0, 0).unwrap(),
+            UtcInstant::from_fields(1800, 1, 1, 0, 0, 0).unwrap(),
+            UtcInstant::from_fields(1800, 1, 2, 0, 0, 0).unwrap(),
         )),
         ..comp("VEVENT")
     }]);
@@ -609,7 +609,7 @@ fn property_and_parameter_filters_that_are_not_valid_are_refused_with_the_filter
         ..prop("DTSTART")
     }]);
     let property_range_too_long = event_with(vec![PropFilter {
-        time_range: Some(range(at(0, 0), Utc.with_ymd_and_hms(2037, 3, 1, 0, 0, 1).unwrap())),
+        time_range: Some(range(at(0, 0), UtcInstant::from_fields(2037, 3, 1, 0, 0, 1).unwrap())),
         ..prop("DTSTART")
     }]);
     let cases = [

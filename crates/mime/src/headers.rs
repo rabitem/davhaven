@@ -8,7 +8,7 @@
 use std::error::Error as StdError;
 use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{Email, ExtraHeader, Mailbox};
 use lettre::Address;
 use lettre::message::Mailbox as LettreMailbox;
@@ -56,7 +56,7 @@ pub fn extra_header(header: &ExtraHeader) -> Result<HeaderValue, MimeError> {
 /// # Errors
 ///
 /// [`MimeError::Date`] for instants before 1970.
-pub fn system_time(date: DateTime<Utc>) -> Result<SystemTime, MimeError> {
+pub fn system_time(date: UtcInstant) -> Result<SystemTime, MimeError> {
     let seconds = u64::try_from(date.timestamp()).map_err(|_| MimeError::Date)?;
     Ok(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
 }
@@ -112,7 +112,7 @@ pub fn normalize_newlines(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{HeaderName as DomainHeaderName, HeaderText};
 
     use super::*;
@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn dates_convert_and_pre_epoch_dates_are_refused() {
-        let at = Utc.with_ymd_and_hms(2027, 1, 15, 8, 0, 0).unwrap();
+        let at = UtcInstant::from_fields(2027, 1, 15, 8, 0, 0).unwrap();
         assert_eq!(
             system_time(at)
                 .unwrap()
@@ -163,7 +163,7 @@ mod tests {
                 .as_secs(),
             1_800_000_000
         );
-        let before = Utc.with_ymd_and_hms(1960, 1, 1, 0, 0, 0).unwrap();
+        let before = UtcInstant::from_fields(1960, 1, 1, 0, 0, 0).unwrap();
         assert_eq!(system_time(before), Err(MimeError::Date));
     }
 

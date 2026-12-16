@@ -333,7 +333,7 @@ mod tests {
             model: json!({}),
         };
         assert_eq!(built.port.render(request.clone()).await.unwrap().subject, "Busy 2027");
-        clock.advance(chrono::Duration::days(400));
+        clock.advance(davhaven_domain::time::days(400));
         assert_eq!(built.port.render(request).await.unwrap().subject, "Busy 2028");
         drop(std::fs::remove_dir_all(&root));
     }

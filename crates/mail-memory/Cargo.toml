@@ -14,7 +14,6 @@ davhaven-domain.workspace = true
 davhaven-mime.workspace = true
 davhaven-ports.workspace = true
 async-trait.workspace = true
-chrono.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

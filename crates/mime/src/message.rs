@@ -19,7 +19,7 @@
 //! transport's clock) and the MIME boundaries are derived from the `Message-ID`, so the same mail assembles to
 //! the same bytes.
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{Email, ItipMethod, MailAttachment, MailError, OutgoingMail};
 use lettre::Message;
 use lettre::message::header::{ContentDisposition, ContentTransferEncoding};
@@ -91,7 +91,7 @@ impl AssembledMail {
 ///
 /// [`MimeError`]: the mail is invalid, an address or header cannot be encoded, the date is out of range or the
 /// calendar part's `METHOD` does not match the declared method.
-pub fn assemble(mail: &OutgoingMail, date: DateTime<Utc>) -> Result<AssembledMail, MimeError> {
+pub fn assemble(mail: &OutgoingMail, date: UtcInstant) -> Result<AssembledMail, MimeError> {
     mail.validate()?;
     if let Some(calendar) = &mail.calendar {
         check_method(&calendar.ics, calendar.method)?;
@@ -266,7 +266,7 @@ fn declared_method(ics: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{CalendarPart, ExtraHeader, HeaderName, HeaderText, Mailbox, MediaType, MessageId};
 
     use super::*;
@@ -275,8 +275,8 @@ mod tests {
         Email::parse(text).unwrap()
     }
 
-    fn at() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 1, 15, 8, 0, 0).unwrap()
+    fn at() -> UtcInstant {
+        UtcInstant::from_fields(2027, 1, 15, 8, 0, 0).unwrap()
     }
 
     fn mail() -> OutgoingMail {
@@ -464,7 +464,7 @@ mod tests {
             assemble(&reserved, at()),
             Err(MimeError::Invalid(MailError::ReservedHeader(_)))
         ));
-        let before = Utc.with_ymd_and_hms(1960, 1, 1, 0, 0, 0).unwrap();
+        let before = UtcInstant::from_fields(1960, 1, 1, 0, 0, 0).unwrap();
         assert_eq!(assemble(&mail(), before).unwrap_err(), MimeError::Date);
     }
 

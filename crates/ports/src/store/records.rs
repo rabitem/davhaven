@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{AuditActor, AuditEvent, PrincipalId, TenantId, TokenId};
 use uuid::Uuid;
 
@@ -55,7 +55,7 @@ pub struct IdempotencyRecord {
     /// The response body of the first request, once done; absent when the response carried a secret.
     pub response: Option<serde_json::Value>,
     /// When the key expires (24 hours after it was claimed).
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: UtcInstant,
 }
 
 /// The result of claiming an idempotency key.
@@ -75,7 +75,7 @@ pub enum LeasedClaim {
     /// The key was free (or expired, or its lease had run out) and is now claimed until `lease_until`.
     Claimed {
         /// The end of the lease; pass it back to settle the key.
-        lease_until: DateTime<Utc>,
+        lease_until: UtcInstant,
     },
     /// The key exists; the record says what the first request did so far.
     Existing(IdempotencyRecord),
@@ -150,7 +150,7 @@ pub trait IdempotencyRepo: Send {
         &mut self,
         token: TokenId,
         key: &str,
-        lease_until: DateTime<Utc>,
+        lease_until: UtcInstant,
         response_status: u16,
         response: Option<serde_json::Value>,
     ) -> Result<(), StoreError> {
@@ -165,12 +165,7 @@ pub trait IdempotencyRepo: Send {
     /// # Errors
     ///
     /// Store failures only; `Unsupported` from stores that do not implement it.
-    async fn release_leased(
-        &mut self,
-        token: TokenId,
-        key: &str,
-        lease_until: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    async fn release_leased(&mut self, token: TokenId, key: &str, lease_until: UtcInstant) -> Result<(), StoreError> {
         let _ = (token, key, lease_until);
         Err(StoreError::Unsupported)
     }
@@ -218,7 +213,7 @@ pub struct AuditRow {
     /// The tenant.
     pub tenant_id: TenantId,
     /// When it happened (from the `Clock`).
-    pub at: DateTime<Utc>,
+    pub at: UtcInstant,
     /// Who acted.
     pub actor: AuditActor,
     /// The action name, for example `credential.created`.
@@ -235,9 +230,9 @@ pub struct AuditFilter {
     /// Only this action.
     pub action: Option<String>,
     /// Only records at or after this time.
-    pub since: Option<DateTime<Utc>>,
+    pub since: Option<UtcInstant>,
     /// Only records before this time.
-    pub until: Option<DateTime<Utc>>,
+    pub until: Option<UtcInstant>,
     /// Only records whose actor is this principal.
     pub principal: Option<PrincipalId>,
     /// Only records with this target (`kind:id`).
@@ -290,7 +285,7 @@ mod tests {
             status: IdempotencyStatus::InFlight,
             response_status: None,
             response: None,
-            expires_at: DateTime::UNIX_EPOCH,
+            expires_at: UtcInstant::UNIX_EPOCH,
         }
     }
 
@@ -331,7 +326,7 @@ mod tests {
     async fn the_fenced_methods_are_unsupported_until_an_adapter_implements_them() {
         let mut stub = Stub::default();
         let token = TokenId::from_uuid(Uuid::from_u128(1));
-        let until = DateTime::UNIX_EPOCH;
+        let until = UtcInstant::UNIX_EPOCH;
         assert_eq!(
             stub.claim_leased(record(), Duration::from_secs(1)).await,
             Err(StoreError::Unsupported)

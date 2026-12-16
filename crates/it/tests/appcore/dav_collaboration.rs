@@ -1089,7 +1089,7 @@ async fn an_if_match_that_was_true_when_the_client_read_the_invitation_does_not_
 
     // The application rewrites the invitation in place when the access of the sharee changes: a new document, a new
     // entity tag and a new date, at the same address; the date of creation stays.
-    scene.world.clock.advance(chrono::Duration::hours(2));
+    scene.world.clock.advance(davhaven_testkit::time::SignedDuration::from_hours(2));
     let changed = dav
         .post_xml(WORK, anna_login, &share_of("mailto:ben@acme.example", "read"))
         .await;
@@ -2136,7 +2136,7 @@ async fn a_free_busy_query_is_stamped_with_the_clock_of_the_server() {
     let first = scene.dav.report(WORK, &scene.anna_login, &query).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.body);
     assert_eq!(first.header("content-type"), "text/calendar; charset=utf-8");
-    let at_first = scene.world.now().format("%Y%m%dT%H%M%SZ").to_string();
+    let at_first = scene.world.now().strftime("%Y%m%dT%H%M%SZ").to_string();
     assert_eq!(stamp_of(&first), at_first, "the DTSTAMP is the moment of the answer");
     assert_ne!(
         stamp_of(&first),
@@ -2144,10 +2144,10 @@ async fn a_free_busy_query_is_stamped_with_the_clock_of_the_server() {
         "and not the start of the range, which the DAV layer used before it had a clock"
     );
     // Later the stamp is later; the UID, which names the resource and the range, stays.
-    scene.world.clock.advance(chrono::Duration::hours(7));
+    scene.world.clock.advance(davhaven_testkit::time::SignedDuration::from_hours(7));
     let later = scene.dav.report(WORK, &scene.anna_login, &query).await;
     assert_eq!(later.status, StatusCode::OK, "{}", later.body);
-    assert_eq!(stamp_of(&later), scene.world.now().format("%Y%m%dT%H%M%SZ").to_string());
+    assert_eq!(stamp_of(&later), scene.world.now().strftime("%Y%m%dT%H%M%SZ").to_string());
     assert_ne!(stamp_of(&later), stamp_of(&first));
     assert_eq!(uid_of(&later), uid_of(&first));
 }

@@ -116,14 +116,14 @@ impl MicrosoftOAuth {
         let lifetime = response
             .expires_in
             .filter(|seconds| *seconds > 0)
-            .and_then(chrono::Duration::try_seconds);
+            .and_then(davhaven_domain::time::try_seconds);
         OAuthTokens {
             access_token: SecretString::from(response.access_token),
             refresh_token: response
                 .refresh_token
                 .filter(|token| !token.is_empty())
                 .map(SecretString::from),
-            expires_at: lifetime.and_then(|lifetime| self.clock.now().checked_add_signed(lifetime)),
+            expires_at: lifetime.and_then(|lifetime| self.clock.now().checked_add(lifetime)),
             scope: response.scope,
         }
     }
@@ -229,7 +229,7 @@ impl OAuthProvider for MicrosoftOAuth {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration;
+    use davhaven_domain::time::SignedDuration as Duration;
     use davhaven_ports::PortErrorKind;
     use davhaven_ports::testing::{ManualClock, ReplayHttp, ReplayRule};
 
@@ -329,7 +329,7 @@ mod tests {
             grant.tokens.refresh_token.as_ref().map(ExposeSecret::expose_secret),
             Some("M.R3_BAY.r1")
         );
-        assert_eq!(grant.tokens.expires_at, Some(clock.now() + Duration::seconds(3599)));
+        assert_eq!(grant.tokens.expires_at, Some(clock.now() + Duration::from_secs(3599)));
         let sent = http.requests();
         for (name, value) in [
             ("code", "0.AXQ.code"),

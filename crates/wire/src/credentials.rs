@@ -7,7 +7,7 @@
 
 use core::fmt;
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarId, CredentialId, FeedMode, PrincipalId, PrincipalName, ScopeSet, TokenId, TokenKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -26,12 +26,15 @@ pub struct AppPasswordView {
     pub prefix: String,
     /// When the password was last used, with a granularity of 15 minutes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_used_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub last_used_at: Option<UtcInstant>,
     /// When the password was revoked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub revoked_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub revoked_at: Option<UtcInstant>,
     /// When the password was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
 }
 
 /// The body of `POST …/app-passwords`.
@@ -55,7 +58,8 @@ pub struct AppPasswordCreated {
     /// The password: nine groups of four lowercase base32 characters separated by hyphens.
     pub password: String,
     /// When the password was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
 }
 
 impl fmt::Debug for AppPasswordCreated {
@@ -95,7 +99,8 @@ pub struct ApiTokenView {
     pub prefix: String,
     /// When the token expires.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub expires_at: Option<UtcInstant>,
     /// The origins that may call the API with this token from a browser.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_origins: Vec<String>,
@@ -105,12 +110,15 @@ pub struct ApiTokenView {
     pub created_by: Option<TokenId>,
     /// When the token was last used, with a granularity of 15 minutes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_used_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub last_used_at: Option<UtcInstant>,
     /// When the token was revoked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub revoked_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub revoked_at: Option<UtcInstant>,
     /// When the token was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
 }
 
 /// The body of `POST …/api-tokens`.
@@ -134,7 +142,8 @@ pub struct ApiTokenCreate {
     pub scopes: ScopeSet,
     /// When the token expires; required for tokens with `mcp:*` scopes, which also have a maximum lifetime.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub expires_at: Option<UtcInstant>,
     /// The origins that may call the API with this token from a browser.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_origins: Vec<String>,
@@ -174,9 +183,11 @@ pub struct FeedTokenView {
     pub prefix: String,
     /// When the token was revoked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub revoked_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub revoked_at: Option<UtcInstant>,
     /// When the token was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
 }
 
 /// The body of `POST …/feed-tokens`.
@@ -223,7 +234,7 @@ mod tests {
             label: "iPhone".to_owned(),
             prefix: "abcd-efgh".to_owned(),
             password: "abcd-efgh-ijkl-mnop-qrst-uvwx-2345".to_owned(),
-            created_at: DateTime::UNIX_EPOCH,
+            created_at: UtcInstant::UNIX_EPOCH,
         };
         let shown = format!("{created:?}");
         assert!(shown.contains("redacted") && !shown.contains("ijkl"), "{shown}");
@@ -242,7 +253,7 @@ mod tests {
                 created_by: None,
                 last_used_at: None,
                 revoked_at: None,
-                created_at: DateTime::UNIX_EPOCH,
+                created_at: UtcInstant::UNIX_EPOCH,
             },
             secret: "dvh_pat_abcdefghijkl_SECRETSECRETSECRET".to_owned(),
         };
@@ -259,7 +270,7 @@ mod tests {
                 calendar_ids: Vec::new(),
                 prefix: "abcdefghijkl".to_owned(),
                 revoked_at: None,
-                created_at: DateTime::UNIX_EPOCH,
+                created_at: UtcInstant::UNIX_EPOCH,
             },
             feed_url: Url::parse("https://cal.example.org/feeds/dvh_feed_abc_SECRET.ics").unwrap(),
         };

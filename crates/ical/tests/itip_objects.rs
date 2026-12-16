@@ -8,7 +8,7 @@
     reason = "the helpers of an integration test crate are not covered by allow-unwrap-in-tests"
 )]
 
-use chrono::{DateTime, TimeZone, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarUserAddress, IcalLimits, ItipMethod, PartStat, TimeZoneName, Uid};
 use davhaven_ical::filter::TimeRange;
 use davhaven_ical::freebusy::{BusyKind, BusyPeriod, Participation, busy_periods_for, read_request};
@@ -35,8 +35,8 @@ fn unfolded(calendar: &ParsedCalendar) -> String {
     serialize(calendar).unwrap().replace("\r\n ", "")
 }
 
-fn at(day: u32, hour: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 3, day, hour, 0, 0).unwrap()
+fn at(day: u32, hour: u32) -> UtcInstant {
+    UtcInstant::from_fields(2027, 3, day, hour, 0, 0).unwrap()
 }
 
 fn calendar(body: &str) -> String {
@@ -66,7 +66,7 @@ fn spec<'a>(
         attendee,
         partstat: PartStat::Tentative,
         sequence: 3,
-        dtstamp: Utc.with_ymd_and_hms(2027, 3, 1, 9, 30, 5).unwrap(),
+        dtstamp: UtcInstant::from_fields(2027, 3, 1, 9, 30, 5).unwrap(),
         comment,
     }
 }
@@ -318,8 +318,8 @@ fn a_free_busy_request_is_read_from_the_message() {
         vec![address("mailto:ben@acme.example"), address("mailto:cara@acme.example")],
         "folded lines are joined and an attendee is listed once"
     );
-    assert_eq!(ask.start, Utc.with_ymd_and_hms(2027, 3, 10, 8, 0, 0).unwrap());
-    assert_eq!(ask.end, Utc.with_ymd_and_hms(2027, 3, 10, 18, 0, 0).unwrap());
+    assert_eq!(ask.start, UtcInstant::from_fields(2027, 3, 10, 8, 0, 0).unwrap());
+    assert_eq!(ask.end, UtcInstant::from_fields(2027, 3, 10, 18, 0, 0).unwrap());
     let lf = REQUEST.replace("\r\n", "\n");
     assert_eq!(request_of(&lf).unwrap(), ask, "line endings do not matter");
 }

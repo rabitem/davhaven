@@ -160,14 +160,14 @@ impl Directory {
 
 #[cfg(test)]
 mod tests {
-    use chrono::DateTime;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{Email, PrincipalId, PrincipalName, PrincipalStatus, TenantId};
     use uuid::Uuid;
 
     use super::*;
 
     fn principal(n: u128, name: &str, kind: PrincipalKind, email: Option<&str>) -> Principal {
-        let at = DateTime::UNIX_EPOCH;
+        let at = UtcInstant::UNIX_EPOCH;
         Principal {
             id: PrincipalId::from_uuid(Uuid::from_u128(n)),
             tenant_id: TenantId::from_uuid(Uuid::from_u128(1)),

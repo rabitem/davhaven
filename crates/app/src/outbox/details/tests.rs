@@ -20,8 +20,8 @@ fn envelope(event_type: EventType, data: EventPayload) -> Envelope {
 }
 
 /// The fixed time of these tests.
-fn at() -> DateTime<Utc> {
-    DateTime::from_timestamp(1_800_000_000, 0).unwrap()
+fn at() -> UtcInstant {
+    UtcInstant::from_timestamp(1_800_000_000, 0).unwrap()
 }
 
 fn change(object: Option<ObjectId>, kind: ObjectChangeKind, n: u32) -> ObjectChange {

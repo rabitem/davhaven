@@ -12,15 +12,15 @@
 )]
 
 use base64::Engine as _;
-use chrono::{DateTime, TimeZone, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarPart, Email, ExtraHeader, HeaderName, HeaderText, ItipMethod, MailAttachment, Mailbox, MediaType,
     MessageId, OutgoingMail,
 };
 use davhaven_mime::message::assemble;
 
-fn at() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 1, 15, 8, 0, 0).unwrap()
+fn at() -> UtcInstant {
+    UtcInstant::from_fields(2027, 1, 15, 8, 0, 0).unwrap()
 }
 
 fn email(text: &str) -> Email {

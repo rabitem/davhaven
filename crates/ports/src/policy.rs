@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarId, CalendarUserAddress, PartStat, PrincipalId, TenantId, TenantSettings};
 
 /// The tenant a policy question is about: its id and its settings.
@@ -27,14 +27,14 @@ pub struct PolicyTenant {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BusyPeriod {
     /// The start (inclusive).
-    pub start: DateTime<Utc>,
+    pub start: UtcInstant,
     /// The end (exclusive).
-    pub end: DateTime<Utc>,
+    pub end: UtcInstant,
 }
 
 impl BusyPeriod {
     /// Whether the period overlaps the half-open interval `[start, end)`.
-    pub fn overlaps(&self, start: DateTime<Utc>, end: DateTime<Utc>) -> bool {
+    pub fn overlaps(&self, start: UtcInstant, end: UtcInstant) -> bool {
         self.start < end && start < self.end
     }
 }
@@ -48,7 +48,7 @@ pub struct FreeBusy {
 
 impl FreeBusy {
     /// Whether any busy period overlaps the half-open interval `[start, end)`.
-    pub fn is_busy(&self, start: DateTime<Utc>, end: DateTime<Utc>) -> bool {
+    pub fn is_busy(&self, start: UtcInstant, end: UtcInstant) -> bool {
         self.busy.iter().any(|period| period.overlaps(start, end))
     }
 }
@@ -81,9 +81,9 @@ pub struct ResourceRequest {
     /// The organizer's calendar user address.
     pub organizer: CalendarUserAddress,
     /// The start of the first instance.
-    pub start: DateTime<Utc>,
+    pub start: UtcInstant,
     /// The end of the last instance of the examined span.
-    pub end: DateTime<Utc>,
+    pub end: UtcInstant,
     /// Whether the request recurs.
     pub recurring: bool,
 }
@@ -110,12 +110,12 @@ pub trait SchedulingPolicy: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
-    fn at(hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 5, 4, hour, 0, 0).unwrap()
+    fn at(hour: u32) -> UtcInstant {
+        UtcInstant::from_fields(2027, 5, 4, hour, 0, 0).unwrap()
     }
 
     #[test]

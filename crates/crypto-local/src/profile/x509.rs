@@ -10,7 +10,7 @@ use core::fmt;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use chrono::{DateTime, TimeZone as _, Utc};
+use davhaven_domain::time::UtcInstant;
 use zeroize::Zeroizing;
 
 use super::der::{BIT_STRING, CONTEXT_0, GENERALIZED_TIME, INTEGER, OID, Reader, SEQUENCE, UTC_TIME};
@@ -93,11 +93,11 @@ pub(crate) struct Certificate {
     pub(crate) public_key: Vec<u8>,
     /// The end of the validity of the certificate, when it is written in a form that can be read (`UTCTime` or
     /// `GeneralizedTime` in UTC).
-    pub(crate) not_after: Option<DateTime<Utc>>,
+    pub(crate) not_after: Option<UtcInstant>,
 }
 
 /// The time in a `UTCTime` (`YYMMDDHHMMSSZ`, a year from 50 on is 19YY) or `GeneralizedTime` (`YYYYMMDDHHMMSSZ`) element.
-fn time_of(tag: u8, content: &[u8]) -> Option<DateTime<Utc>> {
+fn time_of(tag: u8, content: &[u8]) -> Option<UtcInstant> {
     let text = core::str::from_utf8(content).ok()?.strip_suffix('Z')?;
     let (year, rest) = match tag {
         UTC_TIME => {
@@ -115,8 +115,7 @@ fn time_of(tag: u8, content: &[u8]) -> Option<DateTime<Utc>> {
     if rest.len() != 10 {
         return None;
     }
-    Utc.with_ymd_and_hms(year, part(0)?, part(2)?, part(4)?, part(6)?, part(8)?)
-        .single()
+    UtcInstant::from_fields(year, part(0)?, part(2)?, part(4)?, part(6)?, part(8)?)
 }
 
 /// Reads the certificate in `der`; `None` when it is not one.
@@ -192,9 +191,9 @@ mod tests {
     #[test]
     fn the_times_of_a_certificate_are_read_the_way_rfc_5280_writes_them() {
         let at = |year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32| {
-            chrono::NaiveDate::from_ymd_opt(year, month, day)
-                .and_then(|date| date.and_hms_opt(hour, minute, second))
-                .map(|naive| naive.and_utc())
+            davhaven_domain::time::date(year, month, day)
+                .and_then(|date| Some(date.to_datetime(davhaven_domain::time::hms(hour, minute, second)?)))
+                .and_then(UtcInstant::from_utc)
         };
         assert_eq!(time_of(UTC_TIME, b"260101000000Z"), at(2026, 1, 1, 0, 0, 0));
         assert_eq!(time_of(UTC_TIME, b"491231235959Z"), at(2049, 12, 31, 23, 59, 59));

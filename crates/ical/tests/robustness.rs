@@ -15,8 +15,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::{TimeZone, Utc};
 use davhaven_domain::IcalLimits;
+use davhaven_domain::time::UtcInstant;
 use davhaven_ical::filter::{CalendarFilter, CompFilter, validate_filter};
 use davhaven_ical::tz::{render_vtimezone, resolve_tzid, windows_to_iana};
 use proptest::prelude::*;
@@ -226,8 +226,8 @@ proptest! {
     fn zone_names_never_panic(name in "\\PC{0,80}") {
         let _ = resolve_tzid(&name);
         let _ = windows_to_iana(&name);
-        let from = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
-        let until = Utc.with_ymd_and_hms(2028, 1, 1, 0, 0, 0).unwrap();
+        let from = UtcInstant::from_fields(2026, 1, 1, 0, 0, 0).unwrap();
+        let until = UtcInstant::from_fields(2028, 1, 1, 0, 0, 0).unwrap();
         if let Ok(Some(zone)) = resolve_tzid(&name) {
             prop_assert!(render_vtimezone(zone, from, until).is_ok());
         }

@@ -21,8 +21,8 @@
 
 use std::time::Duration as Wait;
 
-use chrono::{DateTime, Duration, Utc};
 use davhaven_domain::Email;
+use davhaven_domain::time::{SignedDuration as Duration, UtcInstant};
 use davhaven_ports::{RateKey, RateLimiter};
 use tokio::sync::Mutex;
 
@@ -38,7 +38,7 @@ pub const RATE_BUCKET: &str = "mail";
 const RATE_KEY: &str = "relay";
 
 /// A probe that never reports back (its handler was dropped) is considered lost after this long.
-const PROBE_TIMEOUT: Duration = Duration::minutes(2);
+const PROBE_TIMEOUT: Duration = Duration::from_mins(2);
 
 /// The shortest hold: handlers never ask the dispatcher to come back sooner than this.
 const MIN_HOLD: Wait = Wait::from_secs(1);
@@ -89,17 +89,17 @@ impl Gate {
 
 /// `span` as a wait of at least [`MIN_HOLD`].
 fn hold(span: Duration) -> Wait {
-    span.to_std().unwrap_or(MIN_HOLD).max(MIN_HOLD)
+    std::time::Duration::try_from(span).unwrap_or(MIN_HOLD).max(MIN_HOLD)
 }
 
 #[derive(Debug, Default)]
 struct State {
     tokens: f64,
-    refilled_at: Option<DateTime<Utc>>,
+    refilled_at: Option<UtcInstant>,
     failures: u32,
     trips: u32,
-    open_until: Option<DateTime<Utc>>,
-    probing_since: Option<DateTime<Utc>>,
+    open_until: Option<UtcInstant>,
+    probing_since: Option<UtcInstant>,
 }
 
 /// The rate limit and the circuit breaker of outgoing mail.
@@ -114,13 +114,13 @@ fn cooldown(config: &OutboxConfig, trips: u32) -> Duration {
         .backoff_base
         .checked_mul(1_u32 << trips.min(20))
         .map_or(config.backoff_max, |delay| delay.min(config.backoff_max));
-    Duration::from_std(delay).unwrap_or(Duration::hours(1))
+    Duration::try_from(delay).unwrap_or(Duration::from_hours(1))
 }
 
 /// `window` in seconds, with millisecond precision: a token bucket that credits whole seconds only would never
 /// refill under dense traffic.
 fn seconds(window: Duration) -> f64 {
-    f64::from(u32::try_from(window.num_milliseconds().max(0)).unwrap_or(u32::MAX)) / 1000.0
+    f64::from(u32::try_from(window.as_millis().max(0)).unwrap_or(u32::MAX)) / 1000.0
 }
 
 /// What the local checks decided, and whether the mail took the probe slot of a half open breaker (which has to be
@@ -133,7 +133,7 @@ struct Admission {
 impl MailGuard {
     /// Decides whether a mail may go out at `now`; a `Go` consumes a token (and takes the probe slot of a half
     /// open breaker). The shared limiter is asked last, so that a refusal by it costs nothing locally.
-    pub(crate) async fn admit(&self, now: DateTime<Utc>, mail: &MailConfig, limiter: &dyn RateLimiter) -> Gate {
+    pub(crate) async fn admit(&self, now: UtcInstant, mail: &MailConfig, limiter: &dyn RateLimiter) -> Gate {
         let admission = self.admit_local(now, mail).await;
         if admission.gate != Gate::Go {
             return admission.gate;
@@ -158,7 +158,7 @@ impl MailGuard {
     }
 
     /// The local part: the token bucket of this process and the circuit breaker.
-    async fn admit_local(&self, now: DateTime<Utc>, mail: &MailConfig) -> Admission {
+    async fn admit_local(&self, now: UtcInstant, mail: &MailConfig) -> Admission {
         let held = |gate| Admission {
             gate,
             took_probe: false,
@@ -214,7 +214,7 @@ impl MailGuard {
 
     /// The local checks only, for the tests of the bucket and the breaker.
     #[cfg(test)]
-    pub(crate) async fn admit_without_shared_limit(&self, now: DateTime<Utc>, mail: &MailConfig) -> Gate {
+    pub(crate) async fn admit_without_shared_limit(&self, now: UtcInstant, mail: &MailConfig) -> Gate {
         self.admit_local(now, mail).await.gate
     }
 
@@ -229,7 +229,7 @@ impl MailGuard {
     }
 
     /// A send failed for a reason of the relay or the network.
-    pub(crate) async fn failed(&self, now: DateTime<Utc>, mail: &MailConfig, outbox: &OutboxConfig) {
+    pub(crate) async fn failed(&self, now: UtcInstant, mail: &MailConfig, outbox: &OutboxConfig) {
         let mut state = self.state.lock().await;
         let probe_failed = state.probing_since.take().is_some();
         state.failures = state.failures.saturating_add(1);
@@ -242,7 +242,7 @@ impl MailGuard {
             metrics::gauge!(CIRCUIT_OPEN).set(1.0);
             tracing::warn!(
                 failures = state.failures,
-                cooldown_seconds = wait.num_seconds(),
+                cooldown_seconds = wait.as_secs(),
                 "the mail circuit breaker is open"
             );
         }

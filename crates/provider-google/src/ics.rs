@@ -16,11 +16,10 @@
 //!   folded at 75 octets, so that the server's limits (PLAN 2.15) are not what decides whether an event arrives.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::str::FromStr as _;
 
-use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
-use chrono_tz::Tz;
+use davhaven_domain::time::{CivilDate, UtcInstant};
 use davhaven_ports::RemoteChange;
+use jiff::tz::TimeZone;
 use serde::Deserialize;
 
 /// The longest title or location, in characters.
@@ -73,42 +72,45 @@ impl Event {
 /// A parsed `Moment`.
 #[derive(Debug, Clone, Copy)]
 enum When {
-    Date(NaiveDate),
-    Instant(DateTime<FixedOffset>),
+    Date(CivilDate),
+    Instant { at: UtcInstant, leap_second: bool },
 }
 
 fn when(moment: &Moment) -> Option<When> {
     if let Some(date) = moment.date.as_deref() {
-        return NaiveDate::parse_from_str(date, "%Y-%m-%d").ok().map(When::Date);
+        return CivilDate::strptime("%Y-%m-%d", date).ok().map(When::Date);
     }
-    moment
-        .date_time
-        .as_deref()
-        .and_then(|text| DateTime::parse_from_rfc3339(text).ok())
-        .map(When::Instant)
+    let text = moment.date_time.as_deref()?;
+    // Jiff maps :60 to :59. Use the preceding second for the offset lookup,
+    // but keep the leap-second marker on the imported calendar property.
+    Some(When::Instant {
+        at: UtcInstant::parse(text).ok()?,
+        leap_second: text.get(17..19) == Some("60"),
+    })
 }
 
 /// Whether a zone is UTC under another name, which is written as `Z` instead of a `TZID`.
-fn is_utc(zone: Tz) -> bool {
+fn is_utc(zone: &str) -> bool {
     matches!(
-        zone.name(),
+        zone,
         "UTC" | "Etc/UTC" | "Etc/UCT" | "Etc/Universal" | "Etc/Zulu" | "UCT" | "Universal" | "Zulu"
     )
 }
 
 /// The text of a date or date-time property (`DTSTART`, `DTEND`, `RECURRENCE-ID`, `EXDATE`): a `DATE`, an instant in UTC, or
 /// the local time in `zone` with its `TZID`.
-fn date_property(name: &str, when: When, zone: Option<Tz>) -> String {
+fn date_property(name: &str, when: When, zone: Option<&TimeZone>) -> String {
     match when {
-        When::Date(date) => format!("{name};VALUE=DATE:{}", date.format("%Y%m%d")),
-        When::Instant(instant) => match zone.filter(|zone| !is_utc(*zone)) {
-            Some(zone) => format!(
-                "{name};TZID={}:{}",
-                zone.name(),
-                instant.with_timezone(&zone).format("%Y%m%dT%H%M%S")
-            ),
-            None => format!("{name}:{}", instant.with_timezone(&Utc).format("%Y%m%dT%H%M%SZ")),
-        },
+        When::Date(date) => format!("{name};VALUE=DATE:{}", date.strftime("%Y%m%d")),
+        When::Instant { at, leap_second } => {
+            let pattern = if leap_second { "%Y%m%dT%H%M60" } else { "%Y%m%dT%H%M%S" };
+            if let Some(zone) = zone
+                && let Some(tzid) = zone.iana_name()
+            {
+                return format!("{name};TZID={tzid}:{}", zone.to_datetime(at.0).strftime(pattern));
+            }
+            format!("{name}:{}Z", at.strftime(pattern))
+        }
     }
 }
 
@@ -172,18 +174,17 @@ impl Ics {
         }
     }
 
-    fn timestamp(&mut self, name: &str, instant: DateTime<Utc>) {
-        self.line(&format!("{name}:{}", instant.format("%Y%m%dT%H%M%SZ")));
+    fn timestamp(&mut self, name: &str, instant: UtcInstant) {
+        self.line(&format!("{name}:{}", instant.strftime("%Y%m%dT%H%M%SZ")));
     }
 }
 
-fn parse_instant(text: Option<&str>) -> Option<DateTime<Utc>> {
-    text.and_then(|text| DateTime::parse_from_rfc3339(text).ok())
-        .map(|instant| instant.with_timezone(&Utc))
+fn parse_instant(text: Option<&str>) -> Option<UtcInstant> {
+    text.and_then(|text| UtcInstant::parse(text).ok())
 }
 
 /// The properties every `VEVENT` of an event has, besides its times.
-fn describe(ics: &mut Ics, event: &Event, uid: &str, now: DateTime<Utc>) {
+fn describe(ics: &mut Ics, event: &Event, uid: &str, now: UtcInstant) {
     ics.line(&format!("UID:{}", escape_text(uid)));
     let updated = parse_instant(event.updated.as_deref());
     ics.timestamp(
@@ -227,17 +228,17 @@ fn describe(ics: &mut Ics, event: &Event, uid: &str, now: DateTime<Utc>) {
 }
 
 /// `DTSTART` and `DTEND` of an event in `zone`. An event without a start cannot be shown and has none of them.
-fn times(ics: &mut Ics, event: &Event, zone: Option<Tz>) -> Option<()> {
+fn times(ics: &mut Ics, event: &Event, zone: Option<&TimeZone>) -> Option<()> {
     let start = event.start.as_ref().and_then(when)?;
     ics.line(&date_property("DTSTART", start, zone));
     match (event.end.as_ref().and_then(when), start) {
         (Some(end), _) => ics.line(&date_property("DTEND", end, zone)),
         (None, When::Date(date)) => {
-            if let Some(next) = date.succ_opt() {
+            if let Ok(next) = date.tomorrow() {
                 ics.line(&date_property("DTEND", When::Date(next), zone));
             }
         }
-        (None, When::Instant(_)) => {}
+        (None, When::Instant { .. }) => {}
     }
     Some(())
 }
@@ -261,13 +262,12 @@ fn recurrence_lines(event: &Event) -> Vec<String> {
 }
 
 /// The zone a series is expanded in: the one Google names for its start, else UTC.
-fn series_zone(master: &Event) -> Tz {
-    master
-        .start
-        .as_ref()
-        .and_then(|start| start.time_zone.as_deref())
-        .and_then(|name| Tz::from_str(name).ok())
-        .unwrap_or(Tz::UTC)
+fn series_zone(master: &Event) -> Option<TimeZone> {
+    let name = master.start.as_ref()?.time_zone.as_deref()?;
+    if is_utc(name) {
+        return None;
+    }
+    TimeZone::get(name).ok().filter(|zone| zone.iana_name() == Some(name))
 }
 
 /// The uid of an event: its iCalendar UID, else its id.
@@ -280,9 +280,10 @@ fn uid_of(event: &Event) -> &str {
 }
 
 /// The calendar object of an event that is not part of a series, or of a series with its changed and cancelled instances.
-fn object(master: &Event, children: &[Event], now: DateTime<Utc>) -> Option<String> {
+fn object(master: &Event, children: &[Event], now: UtcInstant) -> Option<String> {
     let series = !recurrence_lines(master).is_empty();
-    let zone = series.then(|| series_zone(master));
+    let zone = if series { series_zone(master) } else { None };
+    let zone = zone.as_ref();
     let uid = uid_of(master);
     let mut ics = Ics::new();
     ics.line("BEGIN:VCALENDAR");
@@ -327,7 +328,7 @@ fn object(master: &Event, children: &[Event], now: DateTime<Utc>) -> Option<Stri
 ///
 /// `now` is the time stamp of an event that has none. An event that cannot be shown (it has no start) and a cancelled one is
 /// left out.
-pub(crate) fn convert(events: Vec<Event>, now: DateTime<Utc>) -> Vec<RemoteChange> {
+pub(crate) fn convert(events: Vec<Event>, now: UtcInstant) -> Vec<RemoteChange> {
     let (children, parents): (Vec<Event>, Vec<Event>) = events
         .into_iter()
         .filter(|event| !event.id.is_empty())
@@ -389,10 +390,8 @@ pub(crate) fn convert(events: Vec<Event>, now: DateTime<Utc>) -> Vec<RemoteChang
 mod tests {
     use super::*;
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-10-28T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn now() -> UtcInstant {
+        UtcInstant::parse("2026-10-28T12:00:00Z").unwrap()
     }
 
     fn events(json: &str) -> Vec<Event> {
@@ -655,6 +654,21 @@ mod tests {
             unknown.contains("DTSTART:20261026T080000Z\r\n"),
             "an unknown zone falls back to UTC: {unknown}"
         );
+    }
+
+    #[test]
+    fn a_series_preserves_the_zone_alias_and_leap_second() {
+        let ics = only(
+            r#"[{"id":"u","start":{"dateTime":"2016-12-31T23:59:60Z","timeZone":"US/Eastern"},
+                "recurrence":["RRULE:FREQ=DAILY;COUNT=3"]}]"#,
+        );
+        assert!(ics.contains("DTSTART;TZID=US/Eastern:20161231T185960\r\n"), "{ics}");
+    }
+
+    #[test]
+    fn leap_second_in_an_offset_timestamp_keeps_the_correct_utc_day() {
+        let ics = only(r#"[{"id":"u","start":{"dateTime":"2017-01-01T05:29:60+05:30"}}]"#);
+        assert!(ics.contains("DTSTART:20161231T235960Z\r\n"), "{ics}");
     }
 
     #[test]

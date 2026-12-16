@@ -601,7 +601,7 @@ pub(super) fn oauth_state_for(
     n: u128,
     principal: PrincipalId,
     hash: u8,
-    expires: chrono::DateTime<chrono::Utc>,
+    expires: davhaven_domain::time::UtcInstant,
 ) -> OAuthState {
     OAuthState {
         id: uuid(n),

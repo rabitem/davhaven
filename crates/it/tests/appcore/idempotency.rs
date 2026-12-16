@@ -7,7 +7,7 @@ use davhaven_testkit::davhaven_app::services::{
     StoredResponse,
 };
 use davhaven_testkit::davhaven_domain::{ErrorKind, RequestContext};
-use chrono::Duration;
+use davhaven_testkit::time::SignedDuration as Duration;
 use serde_json::json;
 
 use super::support::{Fixture, Org, World, fixture};
@@ -204,13 +204,13 @@ async fn a_process_that_died_releases_its_key_after_the_lease_and_old_keys_expir
     let Fixture { world, acme, .. } = fixture().await;
     let ctx = world.stored_admin(&acme).await;
     assert_eq!(begin(&world, &ctx, key("crashed"), "fp").await, IdempotencyState::Fresh);
-    world.clock.advance(Duration::seconds(80));
+    world.clock.advance(Duration::from_secs(80));
     assert_eq!(
         begin(&world, &ctx, key("crashed"), "fp").await,
         IdempotencyState::InProgress,
         "within the lease"
     );
-    world.clock.advance(Duration::seconds(20));
+    world.clock.advance(Duration::from_secs(20));
     assert_eq!(
         begin(&world, &ctx, key("crashed"), "fp").await,
         IdempotencyState::Fresh,
@@ -225,12 +225,12 @@ async fn a_process_that_died_releases_its_key_after_the_lease_and_old_keys_expir
         .complete(&ctx, &key("daily"), IdempotencyOutcome::Response(response()))
         .await
         .unwrap();
-    world.clock.advance(Duration::hours(23));
+    world.clock.advance(Duration::from_hours(23));
     assert_eq!(
         begin(&world, &ctx, key("daily"), "fp").await,
         IdempotencyState::Replay(response())
     );
-    world.clock.advance(Duration::hours(2));
+    world.clock.advance(Duration::from_hours(2));
     assert_eq!(
         begin(&world, &ctx, key("daily"), "fp").await,
         IdempotencyState::Fresh,
@@ -300,7 +300,7 @@ async fn a_request_that_outlived_its_lease_cannot_settle_the_key_of_the_retry_th
     let first = reserved(&world, &ctx, key("slow"), StdDuration::from_secs(90)).await;
     assert!(first.lease_until().is_some(), "the in-memory store fences claims");
     // The process of the first request is slow: its lease runs out and the retry takes the key over.
-    world.clock.advance(Duration::seconds(100));
+    world.clock.advance(Duration::from_secs(100));
     let retry = reserved(&world, &ctx, key("slow"), StdDuration::from_secs(90)).await;
     assert_ne!(first, retry);
 
@@ -384,15 +384,15 @@ async fn the_lease_of_a_reservation_is_the_one_the_caller_asked_for() {
     let reservation = reserved(&world, &ctx, key("asked"), StdDuration::from_secs(5)).await;
     assert_eq!(
         reservation.lease_until(),
-        Some(world.now() + Duration::seconds(5)),
+        Some(world.now() + Duration::from_secs(5)),
         "counted by the clock of the service"
     );
-    world.clock.advance(Duration::seconds(4));
+    world.clock.advance(Duration::from_secs(4));
     assert_eq!(
         begin(&world, &ctx, key("asked"), "fp").await,
         IdempotencyState::InProgress
     );
-    world.clock.advance(Duration::seconds(2));
+    world.clock.advance(Duration::from_secs(2));
     assert_eq!(begin(&world, &ctx, key("asked"), "fp").await, IdempotencyState::Fresh);
 }
 

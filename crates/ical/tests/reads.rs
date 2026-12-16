@@ -8,7 +8,7 @@
     reason = "the helpers of an integration test crate are not covered by allow-panic-in-tests"
 )]
 
-use chrono::{DateTime, Duration, TimeZone, Utc};
+use davhaven_domain::time::{SignedDuration as Duration, UtcInstant};
 use davhaven_domain::{IcalLimits, TimeZoneName};
 use davhaven_ical::expand::{expand, expand_in_zone};
 use davhaven_ical::filter::{CalendarFilter, CompFilter, TimeRange, matches};
@@ -25,8 +25,9 @@ fn limits() -> IcalLimits {
     IcalLimits::default()
 }
 
-fn at(year: i32, month: u32, day: u32, hour: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(year, month, day, hour, 0, 0).unwrap()
+fn at(year: i32, month: u32, day: u32, hour: u32) -> UtcInstant {
+    UtcInstant::from_fields(year, month, day, hour, 0, 0)
+        .unwrap_or_else(|| panic!("invalid test date {year}-{month}-{day} at {hour}"))
 }
 
 fn object(kind: &str, body: &str) -> ParsedCalendar {
@@ -198,7 +199,7 @@ fn an_override_written_in_another_zone_pairs_with_its_instance_by_instant() {
             series_with_override(rid, ":20270302T150000Z").replace("DTEND:20270302T150000Z", "DTEND:20270302T160000Z");
         let calendar = parse_and_validate(text.as_bytes(), &limits()).unwrap().calendar;
         let found = expand(&calendar, &range, &limits()).unwrap();
-        let shape: Vec<(DateTime<Utc>, bool)> = found.iter().map(|i| (i.start, i.is_override)).collect();
+        let shape: Vec<(UtcInstant, bool)> = found.iter().map(|i| (i.start, i.is_override)).collect();
         assert_eq!(
             shape,
             vec![
@@ -224,8 +225,8 @@ fn an_override_of_an_all_day_series_pairs_by_date() {
     let shape: Vec<(bool, bool)> = found.iter().map(|i| (i.is_override, i.all_day)).collect();
     assert_eq!(shape, vec![(false, true), (true, true), (false, true)]);
     // The override lasts two days, the others one.
-    assert_eq!(found[1].end - found[1].start, Duration::days(2));
-    assert_eq!(found[0].end - found[0].start, Duration::days(1));
+    assert_eq!(found[1].end - found[1].start, davhaven_domain::time::days(2));
+    assert_eq!(found[0].end - found[0].start, davhaven_domain::time::days(1));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -241,8 +242,8 @@ fn config() -> ProptestConfig {
 
 /// An hour on the day of the tests, `0..=23`, as the iCalendar value of a UTC date-time.
 fn stamp(hour: i64) -> String {
-    (at(2027, 3, 1, 0) + Duration::hours(hour))
-        .format("%Y%m%dT%H%M%SZ")
+    (at(2027, 3, 1, 0) + Duration::from_hours(hour))
+        .strftime("%Y%m%dT%H%M%SZ")
         .to_string()
 }
 
@@ -286,8 +287,8 @@ proptest! {
     #[test]
     fn what_time_range_matches_is_in_the_index(a in 0..8_i64, b in 0..8_i64, from in 0..10_i64, span in 1..6_i64) {
         let range = TimeRange::new(
-            Some(at(2027, 3, 1, 0) + Duration::hours(from)),
-            Some(at(2027, 3, 1, 0) + Duration::hours(from + span)),
+            Some(at(2027, 3, 1, 0) + Duration::from_hours(from)),
+            Some(at(2027, 3, 1, 0) + Duration::from_hours(from + span)),
         );
         for (kind, body) in shapes(a, b) {
             let validated = {

@@ -4,7 +4,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Duration as ChronoDuration;
 use davhaven_testkit::davhaven_app::outbox::OutboxDispatcher;
 use davhaven_testkit::davhaven_domain::{
     CalendarUserAddress, EventPayload, EventType, ItipMethod, Locale, ObjectId, OutboxId, TenantId,
@@ -13,6 +12,7 @@ use davhaven_testkit::davhaven_ports::{
     Clock, HandlerError, ImipJob, OutboxMessage, OutboxStatus, PortError, Reserved, StoreError, TemplateName,
     WorkReport, Worker,
 };
+use davhaven_testkit::time::SignedDuration as Elapsed;
 use tokio::sync::Barrier;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -83,7 +83,7 @@ async fn a_record_that_is_not_due_yet_waits() {
     let world = World::new();
     let handler = Scripted::new("provider_push");
     let dispatcher = dispatcher(&world, &[Arc::clone(&handler)]);
-    let due = world.clock.now() + ChronoDuration::minutes(10);
+    let due = world.clock.now() + Elapsed::from_mins(10);
     world
         .enqueue_at(World::tenant(), OutboxMessage::ProviderPush(Reserved::default()), due)
         .await;
@@ -111,8 +111,8 @@ async fn transient_failures_back_off_exponentially_up_to_the_cap() {
         let record = world.record(id).await;
         assert_eq!((record.status, record.attempts), (OutboxStatus::Pending, attempt));
         assert_eq!(record.last_error.as_deref(), Some("relay unavailable"));
-        delays.push((record.next_attempt_at - before).num_seconds());
-        world.clock.set(record.next_attempt_at - ChronoDuration::seconds(1));
+        delays.push((record.next_attempt_at - before).as_secs());
+        world.clock.set(record.next_attempt_at - Elapsed::from_secs(1));
         assert!(dispatcher.tick().await.is_idle(), "not due one second early");
         world.clock.set(record.next_attempt_at);
     }
@@ -132,7 +132,7 @@ async fn permanent_failures_are_dead_at_once() {
     assert_eq!((record.status, record.attempts), (OutboxStatus::Dead, 1));
     assert_eq!(record.last_error.as_deref(), Some("recipient refused"));
 
-    world.clock.advance(ChronoDuration::days(2));
+    world.clock.advance(davhaven_testkit::time::days(2));
     assert!(dispatcher.tick().await.is_idle(), "a dead record waits for an operator");
     assert_eq!(handler.calls(), 1);
 }
@@ -151,7 +151,7 @@ async fn the_attempt_budget_ends_in_a_dead_letter() {
         dispatcher.tick().await;
         let record = world.record(id).await;
         assert_eq!(record.status, expected);
-        world.clock.advance(ChronoDuration::hours(2));
+        world.clock.advance(Elapsed::from_hours(2));
     }
     let record = world.record(id).await;
     assert_eq!(record.attempts, 3);
@@ -172,7 +172,7 @@ async fn handlers_that_bound_their_retries_by_time_are_not_cut_off_by_the_attemp
     for _ in 0..5 {
         dispatcher.tick().await;
         assert_eq!(world.record(id).await.status, OutboxStatus::Pending);
-        world.clock.advance(ChronoDuration::hours(2));
+        world.clock.advance(Elapsed::from_hours(2));
     }
     assert_eq!(world.record(id).await.attempts, 5);
     dispatcher.tick().await;
@@ -196,7 +196,7 @@ async fn a_kind_without_a_handler_is_retried_and_finally_dead() {
         record.last_error.as_deref(),
         Some("no handler is registered for the outbox kind `provider_push`")
     );
-    world.clock.advance(ChronoDuration::minutes(5));
+    world.clock.advance(Elapsed::from_mins(5));
     dispatcher.tick().await;
     let record = world.record(id).await;
     assert_eq!(record.status, OutboxStatus::Dead);
@@ -302,7 +302,7 @@ async fn a_record_whose_lease_expired_is_taken_over() {
     tx.commit().await.unwrap();
 
     assert!(dispatcher.tick().await.is_idle(), "the lease holds the record");
-    world.clock.advance(ChronoDuration::seconds(61));
+    world.clock.advance(Elapsed::from_secs(61));
     assert_eq!(dispatcher.tick().await, report(1, 0, false));
     let record = world.record(id).await;
     assert_eq!((record.status, record.attempts), (OutboxStatus::Done, 2));
@@ -328,7 +328,7 @@ async fn a_store_outage_leaves_the_records_alone() {
 
 /// Another dispatcher instance takes `record` over after the lease of the first one ran out, and completes it.
 async fn reclaimed_and_completed_by_another_instance(world: &World) {
-    world.clock.advance(ChronoDuration::seconds(61));
+    world.clock.advance(Elapsed::from_secs(61));
     let mut tx = world.core.deps().database.begin_system().await.unwrap();
     let reclaimed = tx.outbox_claim().claim(1, Duration::from_secs(60)).await.unwrap();
     assert_eq!(
@@ -442,7 +442,7 @@ async fn a_failing_settlement_leaves_the_records_to_their_leases() {
     );
     assert!(dispatcher.tick().await.is_idle());
 
-    world.clock.advance(ChronoDuration::seconds(61));
+    world.clock.advance(Elapsed::from_secs(61));
     assert_eq!(
         dispatcher.tick().await,
         report(1, 0, false),
@@ -501,7 +501,7 @@ async fn a_dead_mail_tells_the_tenant() {
     let exhausted = world.enqueue(tenant, imip_job()).await;
     for _ in 0..2 {
         dispatcher.tick().await;
-        world.clock.advance(ChronoDuration::hours(1));
+        world.clock.advance(Elapsed::from_hours(1));
     }
     assert_eq!(world.record(exhausted).await.status, OutboxStatus::Dead);
     let mut expected = vec![(refused, "rejected".to_owned()), (exhausted, "exhausted".to_owned())];
@@ -525,7 +525,7 @@ async fn announcing_a_death_twice_enqueues_it_once() {
     assert_eq!(world.record(id).await.status, OutboxStatus::InFlight);
     assert_eq!(announced(&world).await, vec![(id, "rejected".to_owned())]);
 
-    world.clock.advance(ChronoDuration::seconds(61));
+    world.clock.advance(Elapsed::from_secs(61));
     dispatcher.tick().await;
     assert_eq!(world.record(id).await.status, OutboxStatus::Dead);
     assert_eq!(
@@ -556,7 +556,7 @@ async fn a_mail_is_not_declared_dead_while_its_death_cannot_be_announced() {
     assert_eq!(announced(&world).await, Vec::new());
 
     world.db.set_tenant_outage(None);
-    world.clock.advance(ChronoDuration::hours(1));
+    world.clock.advance(Elapsed::from_hours(1));
     assert_eq!(dispatcher.tick().await, report(0, 1, false));
     assert_eq!(world.record(id).await.status, OutboxStatus::Dead);
     assert_eq!(announced(&world).await, vec![(id, "rejected".to_owned())]);
@@ -599,8 +599,8 @@ async fn a_deferred_record_is_put_back_without_using_an_attempt() {
             "hold {held} left the record alive and uncounted"
         );
         assert_eq!(record.last_error.as_deref(), Some("the relay is held back"));
-        assert_eq!(record.next_attempt_at, world.clock.now() + ChronoDuration::seconds(30));
-        world.clock.set(record.next_attempt_at - ChronoDuration::seconds(1));
+        assert_eq!(record.next_attempt_at, world.clock.now() + Elapsed::from_secs(30));
+        world.clock.set(record.next_attempt_at - Elapsed::from_secs(1));
         assert!(dispatcher.tick().await.is_idle(), "not due one second early");
         world.clock.set(record.next_attempt_at);
     }
@@ -626,7 +626,7 @@ async fn a_hold_is_never_shorter_than_a_second() {
     dispatcher.tick().await;
     assert_eq!(
         world.record(id).await.next_attempt_at,
-        world.clock.now() + ChronoDuration::seconds(1)
+        world.clock.now() + Elapsed::from_secs(1)
     );
 }
 
@@ -777,7 +777,7 @@ async fn the_gauges_and_counters_follow_the_queue() {
             .enqueue_at(
                 World::tenant(),
                 OutboxMessage::ProviderPush(Reserved::default()),
-                now - ChronoDuration::seconds(age),
+                now - Elapsed::from_secs(age),
             )
             .await;
     }

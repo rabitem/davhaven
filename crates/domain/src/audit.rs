@@ -5,7 +5,7 @@
 //! addresses (PLAN 2.18). [`AuditEvent`] is the closed catalog; [`AuditEvent::record`] splits an event into the
 //! three columns.
 
-use chrono::{DateTime, Utc};
+use crate::time::UtcInstant;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -126,7 +126,7 @@ pub struct TokenAudit {
     /// The scopes the token carries.
     pub scopes: ScopeSet,
     /// When the token expires, if it does.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<UtcInstant>,
 }
 
 /// Reference to a revoked token.
@@ -586,7 +586,7 @@ mod tests {
                 kind: TokenKind::Principal,
                 principal: Some(principal(2)),
                 scopes: ScopeSet::of(&[crate::scope::Scope::McpRead]),
-                expires_at: DateTime::from_timestamp(1_800_000_000, 0),
+                expires_at: UtcInstant::from_timestamp(1_800_000_000, 0),
             }),
             AuditEvent::TokenRevoked(TokenRevocationAudit {
                 token: TokenId::from_uuid(Uuid::from_u128(9)),

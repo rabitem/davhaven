@@ -6,7 +6,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use chrono::Duration as ChronoDuration;
 use davhaven_testkit::davhaven_app::AppCore;
 use davhaven_testkit::davhaven_app::error::AppError;
 use davhaven_testkit::davhaven_app::outbox::{OutboxServiceImpl, WebhookServiceImpl};
@@ -23,6 +22,7 @@ use davhaven_testkit::davhaven_ports::{
     PortError, SealAad, Sealed, SecretSealer, TxMode, WebhookDelivery,
 };
 use davhaven_testkit::davhaven_wire::{DeliveryStatus, WebhookCreate, WebhookCreated};
+use davhaven_testkit::time::SignedDuration as Elapsed;
 use secrecy::ExposeSecret;
 use serde_json::json;
 use url::Url;
@@ -421,7 +421,7 @@ async fn rotating_keeps_the_previous_secret_for_the_overlap() {
     let service = service(&world);
     let created = create(&world, &[EventType::PrincipalCreated]).await;
     let id = created.webhook.id;
-    world.clock.advance(ChronoDuration::days(3));
+    world.clock.advance(davhaven_testkit::time::days(3));
 
     let rotated = service.rotate_secret(&operator(), id).await.unwrap();
     assert_ne!(rotated.secret, created.secret);
@@ -636,7 +636,7 @@ async fn a_finished_delivery_can_be_sent_again() {
 
     for finished in [StoreDeliveryStatus::Dead, StoreDeliveryStatus::Delivered] {
         settle_delivery(&world, first.id, finished).await;
-        world.clock.advance(ChronoDuration::hours(1));
+        world.clock.advance(Elapsed::from_hours(1));
         let again = service.redeliver(&operator(), id, first.id).await.unwrap();
         assert_eq!(
             (
@@ -697,9 +697,9 @@ async fn deliveries_in_progress_or_without_their_event_cannot_be_sent_again() {
 
     // Retention removes the outbox record that carried the event (done records after seven days).
     world.settle(OutboxId::from_uuid(delivery.as_uuid()), Fate::Done).await;
-    world.clock.advance(ChronoDuration::days(8));
+    world.clock.advance(davhaven_testkit::time::days(8));
     let mut system = world.db.store().begin_system().await.unwrap();
-    let cut = world.clock.now() - ChronoDuration::days(7);
+    let cut = world.clock.now() - davhaven_testkit::time::days(7);
     system.retention().purge_outbox(cut, cut).await.unwrap();
     system.commit().await.unwrap();
     let purged = service.redeliver(&operator(), id, delivery).await.unwrap_err();
@@ -733,7 +733,7 @@ async fn a_delivery_whose_record_died_unsettled_can_be_sent_again_once_it_has_st
         ErrorKind::Conflict,
         "a delivery that was touched a moment ago may still be in progress"
     );
-    world.clock.advance(ChronoDuration::hours(3));
+    world.clock.advance(Elapsed::from_hours(3));
     let again = service.redeliver(&operator(), id, delivery).await.unwrap();
     assert_eq!(again.status, DeliveryStatus::Pending);
 }

@@ -41,7 +41,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     AccessFacts, Calendar, CalendarId, CalendarKind, Classification, Decision, EventData, EventTime, ObjectId,
     Operation, PrincipalId, RequestContext, StoredObject, TimeZoneName, decide,
@@ -102,7 +102,7 @@ fn instance_text(instance: Option<i64>) -> String {
 /// What a cursor is bound to besides the tenant and the position: the search it continues. A cursor that is carried to
 /// another search (another calendar, range, text or expansion) would skip or repeat results, so it is refused.
 fn fingerprint(search: &EventSearch, needle: Option<&str>) -> String {
-    let micros = |at: Option<DateTime<Utc>>| at.map_or_else(|| "-".to_owned(), |at| at.timestamp_micros().to_string());
+    let micros = |at: Option<UtcInstant>| at.map_or_else(|| "-".to_owned(), |at| at.timestamp_micros().to_string());
     let (start, end) = search.range.map_or((None, None), |range| (range.start, range.end));
     format!(
         "{:?}/{}/{}/{}/{}",
@@ -243,7 +243,7 @@ struct Found {
     calendar: CalendarId,
     object_id: ObjectId,
     object: Option<StoredObject>,
-    start: DateTime<Utc>,
+    start: UtcInstant,
     /// The start of the instance when the series was expanded.
     instance: Option<i64>,
     data: Option<EventData>,
@@ -304,7 +304,7 @@ fn read_blocking(
             let start = object
                 .first_start
                 .or_else(|| master.start.as_ref().and_then(|start| start.to_utc(zone)))
-                .unwrap_or(DateTime::<Utc>::MAX_UTC);
+                .unwrap_or(UtcInstant::MAX);
             found.push(Found {
                 calendar: reading.calendar,
                 object_id: object.id,
@@ -350,9 +350,9 @@ fn read_blocking(
                     None
                 } else {
                     let mut data = master.clone();
-                    let times = |at: DateTime<Utc>| {
+                    let times = |at: UtcInstant| {
                         if instance.all_day {
-                            EventTime::Date(at.date_naive())
+                            EventTime::Date(at.civil().date())
                         } else {
                             EventTime::Utc(at)
                         }
@@ -383,7 +383,7 @@ fn read_blocking(
 /// One event of the page with the position the scan stands at behind it.
 struct Hit {
     position: Position,
-    start: DateTime<Utc>,
+    start: UtcInstant,
     id: Uuid,
     view: EventView,
 }
@@ -753,7 +753,7 @@ impl ObjectServiceImpl {
             }
             events.extend(self.read_batch(target, inputs, None, objects, Read::at(wanted)).await?);
         }
-        let mut views: Vec<(DateTime<Utc>, Uuid, EventView)> = Vec::with_capacity(events.len());
+        let mut views: Vec<(UtcInstant, Uuid, EventView)> = Vec::with_capacity(events.len());
         let mut linkers: HashMap<CalendarId, Linker> = HashMap::new();
         for event in events {
             let (Some(object), Some(data)) = (event.object, event.data) else {

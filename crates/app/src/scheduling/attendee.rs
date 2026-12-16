@@ -1,6 +1,6 @@
 //! The attendee's side of a write: what an attendee may change on their copy and the answer that follows.
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarUserAddress, CuType, EventData, EventTime, IcalLimits, ItipMethod, PartStat, Precondition,
 };
@@ -85,7 +85,7 @@ fn review(
     attendee: &CalendarUserAddress,
     organizer: &CalendarUserAddress,
     may_merge: bool,
-    now: DateTime<Utc>,
+    now: UtcInstant,
     limits: &IcalLimits,
 ) -> Result<Review, IcalError> {
     let old = old_text
@@ -282,7 +282,7 @@ mod tests {
     use super::*;
 
     fn instance(day: u32) -> EventTime {
-        EventTime::Utc(chrono::TimeZone::with_ymd_and_hms(&Utc, 2027, 3, day, 9, 0, 0).unwrap())
+        EventTime::Utc(davhaven_domain::time::UtcInstant::from_fields(2027, 3, day, 9, 0, 0).unwrap())
     }
 
     #[test]

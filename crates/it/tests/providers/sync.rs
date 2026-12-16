@@ -1,6 +1,5 @@
 //! The sync worker: what a pull writes into the mirror, and what it does when the provider or the account fails.
 
-use chrono::Duration;
 use davhaven_testkit::StoreKind;
 use davhaven_testkit::davhaven_app::AppCore;
 use davhaven_testkit::davhaven_app::sync_engine::{ProviderSyncWorker, SyncOutcome};
@@ -8,6 +7,7 @@ use davhaven_testkit::davhaven_domain::{ApiLimits, EventType, ExternalAccountId,
 use davhaven_testkit::davhaven_fixtures::{ActorRole, names};
 use davhaven_testkit::davhaven_ports::{PortError, PortErrorKind, Provider, Worker};
 use davhaven_testkit::davhaven_provider_fake::script::{Call, Mode, simple_event};
+use davhaven_testkit::time::SignedDuration as Duration;
 use serde_json::Value;
 
 use super::support::{World, on_both_stores};
@@ -212,7 +212,7 @@ async fn a_cursor_the_provider_forgot_starts_a_full_pull() {
 #[tokio::test]
 async fn an_expired_access_token_is_renewed_before_the_pull() {
     let world = World::new(StoreKind::Memory).await;
-    world.script.set_access_ttl(Duration::minutes(5));
+    world.script.set_access_ttl(Duration::from_mins(5));
     let account = world.connect(World::OWNER, "olivia").await;
     world.work().await;
     assert_eq!(
@@ -237,7 +237,7 @@ async fn an_expired_access_token_is_renewed_before_the_pull() {
 #[tokio::test]
 async fn a_refresh_token_the_provider_rotated_is_the_one_that_is_kept() {
     let world = World::new(StoreKind::Memory).await;
-    world.script.set_access_ttl(Duration::minutes(5));
+    world.script.set_access_ttl(Duration::from_mins(5));
     world.script.rotate_refresh_tokens(true);
     let account = world.connect(World::OWNER, "olivia").await;
     // Every renewal retires the refresh token it used: a pull that stored the old one would be refused at the next one.
@@ -426,7 +426,7 @@ async fn two_workers_never_pull_the_same_account_at_once() {
 async fn a_client_the_provider_refuses_is_the_deployments_fault_and_switches_no_account_off() {
     let world = World::new(StoreKind::Memory).await;
     // Access tokens that live five minutes, so that every pull has to renew its token.
-    world.script.set_access_ttl(Duration::minutes(5));
+    world.script.set_access_ttl(Duration::from_mins(5));
     let account = world.connect(World::OWNER, "olivia").await;
     let id = account["id"].as_str().unwrap().to_owned();
     world.work().await;

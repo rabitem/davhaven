@@ -335,7 +335,7 @@ const AUDIT_PURGE_BATCH: i32 = 5000;
 /// not execute the function (it is not the owner) or the server is not supported.
 pub async fn purge_audit(
     config: &DatabaseConfig,
-    cutoff: chrono::DateTime<chrono::Utc>,
+    cutoff: davhaven_domain::time::UtcInstant,
 ) -> Result<u64, davhaven_ports::PluginError> {
     use secrecy::ExposeSecret;
 
@@ -355,7 +355,7 @@ pub async fn purge_audit(
         require_supported_server(&pool).await?;
         loop {
             let removed: i64 = sqlx::query_scalar("SELECT davhaven_purge_audit($1, $2)")
-                .bind(cutoff)
+                .bind(crate::time::PgInstant(cutoff))
                 .bind(AUDIT_PURGE_BATCH)
                 .fetch_one(&pool)
                 .await

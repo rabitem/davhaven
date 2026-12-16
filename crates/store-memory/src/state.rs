@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     ApiToken, AppPassword, Binding, BindingId, Calendar, CalendarId, CollectionKind, CredentialId, ExternalAccount,
     ExternalAccountId, FeedToken, Grant, GrantId, InboxItem, InboxItemId, Notification, NotificationId, ObjectId,
@@ -72,7 +72,7 @@ pub(crate) struct ChangeEntry {
     /// What happened to it.
     pub(crate) kind: ChangeKind,
     /// When it happened.
-    pub(crate) at: DateTime<Utc>,
+    pub(crate) at: UtcInstant,
 }
 
 /// The sync state of the collections that belong to a principal (`principals_sync`).
@@ -114,7 +114,7 @@ pub(crate) struct IdempotencyEntry {
     /// The record as the port shows it.
     pub(crate) record: IdempotencyRecord,
     /// When the claimant's lease runs out; a claim may take the key over from then on.
-    pub(crate) lease_until: Option<DateTime<Utc>>,
+    pub(crate) lease_until: Option<UtcInstant>,
 }
 
 /// The change logs of a tenant by collection; each log is shared on its own, so appending to one does not copy the
@@ -308,7 +308,7 @@ mod tests {
                 seq: 1,
                 uri: ObjectUri::parse("a.ics").unwrap(),
                 kind: ChangeKind::Upsert,
-                at: DateTime::UNIX_EPOCH,
+                at: UtcInstant::UNIX_EPOCH,
             },
         );
         state.tenants.insert(
@@ -341,8 +341,8 @@ mod tests {
             login_domain: None,
             status: davhaven_domain::TenantStatus::Active,
             settings: davhaven_domain::TenantSettings::default(),
-            created_at: DateTime::UNIX_EPOCH,
-            updated_at: DateTime::UNIX_EPOCH,
+            created_at: UtcInstant::UNIX_EPOCH,
+            updated_at: UtcInstant::UNIX_EPOCH,
             version: 1,
         }
     }
@@ -351,7 +351,7 @@ mod tests {
         AuditRow {
             id: Uuid::nil(),
             tenant_id: TenantId::from_uuid(Uuid::nil()),
-            at: DateTime::UNIX_EPOCH,
+            at: UtcInstant::UNIX_EPOCH,
             actor: davhaven_domain::AuditActor::system(),
             action: "tenant.created".to_owned(),
             target: None,

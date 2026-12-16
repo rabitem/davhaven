@@ -15,8 +15,9 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc, Weekday};
-use chrono_tz::Tz;
+use davhaven_domain::time::{CivilTime, SignedDuration as Duration, UtcInstant, Weekday};
+// Keep the recurrence oracle independent from the bundled Jiff implementation.
+use calcard::common::timezone::Tz;
 use davhaven_domain::IcalLimits;
 use davhaven_ical::expand::{Instance, expand};
 use davhaven_ical::filter::{CalendarFilter, CompFilter, TimeRange, matches};
@@ -41,20 +42,20 @@ const ZONES: [&str; 6] = [
 ];
 
 const WEEKDAYS: [(&str, Weekday); 7] = [
-    ("MO", Weekday::Mon),
-    ("TU", Weekday::Tue),
-    ("WE", Weekday::Wed),
-    ("TH", Weekday::Thu),
-    ("FR", Weekday::Fri),
-    ("SA", Weekday::Sat),
-    ("SU", Weekday::Sun),
+    ("MO", Weekday::Monday),
+    ("TU", Weekday::Tuesday),
+    ("WE", Weekday::Wednesday),
+    ("TH", Weekday::Thursday),
+    ("FR", Weekday::Friday),
+    ("SA", Weekday::Saturday),
+    ("SU", Weekday::Sunday),
 ];
 
 /// A daily or weekly series with an exact oracle.
 #[derive(Debug, Clone)]
 struct Series {
     zone: &'static str,
-    start: NaiveDateTime,
+    start: CivilTime,
     minutes: u32,
     weekly: bool,
     interval: u32,
@@ -75,13 +76,12 @@ fn series() -> impl Strategy<Value = Series> {
     )
         .prop_map(
             |(zone, (year, month, day), (hour, minute), minutes, weekly, interval, count, days)| {
-                let start = NaiveDate::from_ymd_opt(year, month, day)
+                let start = davhaven_domain::time::date(year, month, day)
                     .unwrap()
-                    .and_hms_opt(hour, minute, 0)
-                    .unwrap();
+                    .to_datetime(davhaven_domain::time::hms(hour, minute, 0).unwrap());
                 // The start belongs to the series: RFC 5545 leaves a start that does not match the rule undefined.
                 let mut days = days;
-                days.insert(usize::try_from(start.weekday().num_days_from_monday()).unwrap());
+                days.insert(usize::try_from(start.weekday().to_monday_zero_offset()).unwrap());
                 Series {
                     zone,
                     start,
@@ -97,7 +97,7 @@ fn series() -> impl Strategy<Value = Series> {
 
 impl Series {
     fn text(&self, extra: &str) -> String {
-        let end = self.start + Duration::minutes(i64::from(self.minutes));
+        let end = self.start + Duration::from_mins(i64::from(self.minutes));
         let mut rule = if self.weekly {
             format!("FREQ=WEEKLY;INTERVAL={};COUNT={}", self.interval, self.count)
         } else {
@@ -116,29 +116,30 @@ impl Series {
         format!(
             "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//T//EN\r\nBEGIN:VEVENT\r\nUID:series\r\nDTSTAMP:20270101T000000Z\r\n\
              DTSTART{zone}:{}{utc}\r\nDTEND{zone}:{}{utc}\r\nRRULE:{rule}\r\n{extra}END:VEVENT\r\nEND:VCALENDAR\r\n",
-            self.start.format("%Y%m%dT%H%M%S"),
-            end.format("%Y%m%dT%H%M%S"),
+            self.start.strftime("%Y%m%dT%H%M%S"),
+            end.strftime("%Y%m%dT%H%M%S"),
         )
     }
 
     /// The local start times of the instances, by brute force over the days.
-    fn locals(&self) -> Vec<NaiveDateTime> {
+    fn locals(&self) -> Vec<CivilTime> {
         let first_day = self.start.date();
-        let week_start = first_day - Duration::days(i64::from(first_day.weekday().num_days_from_monday()));
+        let week_start =
+            first_day - davhaven_domain::time::days(i64::from(first_day.weekday().to_monday_zero_offset()));
         let mut found = Vec::new();
         let mut day = first_day;
         while found.len() < usize::try_from(self.count).unwrap() {
             let included = if self.weekly {
-                let weeks = (day - week_start).num_days() / 7;
+                let weeks = day.duration_since(week_start).as_hours() / 24 / 7;
                 weeks % i64::from(self.interval) == 0
                     && self.days.iter().any(|&index| WEEKDAYS[index].1 == day.weekday())
             } else {
-                (day - first_day).num_days() % i64::from(self.interval) == 0
+                day.duration_since(first_day).as_hours() / 24 % i64::from(self.interval) == 0
             };
             if included {
-                found.push(day.and_time(self.start.time()));
+                found.push(day.to_datetime(self.start.time()));
             }
-            day += Duration::days(1);
+            day += davhaven_domain::time::days(1);
         }
         found
     }
@@ -147,16 +148,12 @@ impl Series {
         self.zone.parse().unwrap()
     }
 
-    fn instant(&self, local: NaiveDateTime) -> DateTime<Utc> {
+    fn instant(&self, local: CivilTime) -> UtcInstant {
         // Local times between 08:00 and 18:00 never fall into a gap or an overlap.
-        self.tz()
-            .from_local_datetime(&local)
-            .single()
-            .unwrap()
-            .with_timezone(&Utc)
+        UtcInstant(self.tz().from_local_datetime(local).unwrap().timestamp())
     }
 
-    fn oracle(&self) -> Vec<DateTime<Utc>> {
+    fn oracle(&self) -> Vec<UtcInstant> {
         self.locals().into_iter().map(|local| self.instant(local)).collect()
     }
 }
@@ -177,8 +174,8 @@ fn config() -> ProptestConfig {
 
 fn all_instances(calendar: &ParsedCalendar) -> Vec<Instance> {
     let range = TimeRange::new(
-        Some(Utc.with_ymd_and_hms(2019, 12, 1, 0, 0, 0).unwrap()),
-        Some(Utc.with_ymd_and_hms(2029, 11, 30, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2019, 12, 1, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2029, 11, 30, 0, 0, 0).unwrap()),
     );
     expand(calendar, &range, &limits()).unwrap()
 }
@@ -190,15 +187,15 @@ proptest! {
     fn expansion_matches_the_oracle(series in series()) {
         let calendar = parsed(&series.text(""));
         let found = all_instances(&calendar);
-        let starts: Vec<DateTime<Utc>> = found.iter().map(|instance| instance.start).collect();
-        let expected: Vec<DateTime<Utc>> = series
+        let starts: Vec<UtcInstant> = found.iter().map(|instance| instance.start).collect();
+        let expected: Vec<UtcInstant> = series
             .oracle()
             .into_iter()
-            .filter(|start| *start < Utc.with_ymd_and_hms(2029, 11, 30, 0, 0, 0).unwrap())
+            .filter(|start| *start < UtcInstant::from_fields(2029, 11, 30, 0, 0, 0).unwrap())
             .collect();
         prop_assert_eq!(&starts, &expected);
         for instance in &found {
-            prop_assert_eq!(instance.end - instance.start, Duration::minutes(i64::from(series.minutes)));
+            prop_assert_eq!(instance.end - instance.start, Duration::from_mins(i64::from(series.minutes)));
             prop_assert!(!instance.is_override && !instance.all_day);
         }
     }
@@ -207,7 +204,7 @@ proptest! {
     fn instances_keep_the_wall_clock_time_of_the_start(series in series()) {
         let calendar = parsed(&series.text(""));
         for instance in all_instances(&calendar) {
-            let local = instance.start.with_timezone(&series.tz()).naive_local();
+            let local = series.tz().to_time_zone().to_datetime(instance.start.0);
             prop_assert_eq!(local.time(), series.start.time());
         }
     }
@@ -217,13 +214,13 @@ proptest! {
         let calendar = parsed(&series.text(""));
         let mut cuts = [cuts.0, cuts.1, cuts.2];
         cuts.sort_unstable();
-        let origin = Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
-        let at = |days: i64| origin + Duration::days(days);
+        let origin = UtcInstant::from_fields(2020, 1, 1, 0, 0, 0).unwrap();
+        let at = |days: i64| origin + davhaven_domain::time::days(days);
         let window = |from: i64, until: i64| TimeRange::new(Some(at(from)), Some(at(until)));
         let whole = expand(&calendar, &window(cuts[0], cuts[2]), &limits()).unwrap();
         let first = expand(&calendar, &window(cuts[0], cuts[1]), &limits()).unwrap();
         let second = expand(&calendar, &window(cuts[1], cuts[2]), &limits()).unwrap();
-        let identity = |instances: &[Instance]| -> BTreeSet<(DateTime<Utc>, String)> {
+        let identity = |instances: &[Instance]| -> BTreeSet<(UtcInstant, String)> {
             instances.iter().map(|i| (i.start, format!("{:?}", i.recurrence_id))).collect()
         };
         let union: BTreeSet<_> = identity(&first).union(&identity(&second)).cloned().collect();
@@ -244,7 +241,7 @@ proptest! {
         let local = series.locals()[index];
         let tzid = if series.zone == "UTC" { String::new() } else { format!(";TZID={}", series.zone) };
         let suffix = if series.zone == "UTC" { "Z" } else { "" };
-        let exdate = format!("EXDATE{tzid}:{}{suffix}\r\n", local.format("%Y%m%dT%H%M%S"));
+        let exdate = format!("EXDATE{tzid}:{}{suffix}\r\n", local.strftime("%Y%m%dT%H%M%S"));
         let after = all_instances(&parsed(&series.text(&exdate)));
         let mut expected = before.clone();
         expected.remove(index);
@@ -260,13 +257,13 @@ proptest! {
         let local = series.locals()[index];
         let tzid = if series.zone == "UTC" { String::new() } else { format!(";TZID={}", series.zone) };
         let suffix = if series.zone == "UTC" { "Z" } else { "" };
-        let moved_to = local + Duration::minutes(minutes);
+        let moved_to = local + Duration::from_mins(minutes);
         let override_text = format!(
             "BEGIN:VEVENT\r\nUID:series\r\nDTSTAMP:20270101T000000Z\r\nRECURRENCE-ID{tzid}:{}{suffix}\r\nDTSTART{tzid}:{}{suffix}\r\n\
              DTEND{tzid}:{}{suffix}\r\nSUMMARY:moved\r\nEND:VEVENT\r\n",
-            local.format("%Y%m%dT%H%M%S"),
-            moved_to.format("%Y%m%dT%H%M%S"),
-            (moved_to + Duration::minutes(30)).format("%Y%m%dT%H%M%S"),
+            local.strftime("%Y%m%dT%H%M%S"),
+            moved_to.strftime("%Y%m%dT%H%M%S"),
+            (moved_to + Duration::from_mins(30)).strftime("%Y%m%dT%H%M%S"),
         );
         let text = series.text("").replace("END:VCALENDAR\r\n", &format!("{override_text}END:VCALENDAR\r\n"));
         // The moved instance may leave 08:00-18:00 local time, so only the zone-independent facts are checked.
@@ -275,17 +272,17 @@ proptest! {
         prop_assert_eq!(after.iter().filter(|instance| instance.is_override).count(), 1);
         let replaced = series.instant(local);
         let moved: Vec<&Instance> = after.iter().filter(|instance| instance.is_override).collect();
-        prop_assert_eq!(moved[0].end - moved[0].start, Duration::minutes(30));
-        let others: Vec<DateTime<Utc>> = after.iter().filter(|i| !i.is_override).map(|i| i.start).collect();
+        prop_assert_eq!(moved[0].end - moved[0].start, Duration::from_mins(30));
+        let others: Vec<UtcInstant> = after.iter().filter(|i| !i.is_override).map(|i| i.start).collect();
         prop_assert!(!others.contains(&replaced) || moved[0].start == replaced);
-        let kept: Vec<DateTime<Utc>> = before.iter().enumerate().filter(|(i, _)| *i != index).map(|(_, i)| i.start).collect();
+        let kept: Vec<UtcInstant> = before.iter().enumerate().filter(|(i, _)| *i != index).map(|(_, i)| i.start).collect();
         prop_assert_eq!(others, kept);
     }
 
     #[test]
     fn expanded_series_are_ordered_and_unique(series in series()) {
         let found = all_instances(&parsed(&series.text("")));
-        let keys: Vec<(DateTime<Utc>, String)> = found
+        let keys: Vec<(UtcInstant, String)> = found
             .iter()
             .map(|instance| (instance.start, format!("{:?}", instance.recurrence_id)))
             .collect();
@@ -317,8 +314,12 @@ proptest! {
 // ---------------------------------------------------------------------------------------------------------------
 
 fn timed_event(start_minute: i64, shape: u8, length: i64) -> (String, i64, i64) {
-    let base = Utc.with_ymd_and_hms(2027, 3, 1, 0, 0, 0).unwrap();
-    let stamp = |minutes: i64| (base + Duration::minutes(minutes)).format("%Y%m%dT%H%M%SZ").to_string();
+    let base = UtcInstant::from_fields(2027, 3, 1, 0, 0, 0).unwrap();
+    let stamp = |minutes: i64| {
+        (base + Duration::from_mins(minutes))
+            .strftime("%Y%m%dT%H%M%SZ")
+            .to_string()
+    };
     let (extra, end) = match shape % 3 {
         0 => (
             format!("DTEND:{}\r\n", stamp(start_minute + length)),
@@ -366,7 +367,7 @@ proptest! {
     ) {
         let (text, end, kind) = timed_event(start, shape, length);
         let calendar = parsed(&text);
-        let base = Utc.with_ymd_and_hms(2027, 3, 1, 0, 0, 0).unwrap();
+        let base = UtcInstant::from_fields(2027, 3, 1, 0, 0, 0).unwrap();
         let (range_start, range_end) = (from, from + span);
         // The rows of the table: DTEND present, DURATION > 0, DURATION = 0 or neither.
         let expected = match kind {
@@ -375,8 +376,8 @@ proptest! {
             _ => range_start <= start && range_end > start,
         };
         let range = TimeRange::new(
-            Some(base + Duration::minutes(range_start)),
-            Some(base + Duration::minutes(range_end)),
+            Some(base + Duration::from_mins(range_start)),
+            Some(base + Duration::from_mins(range_end)),
         );
         let actual = matches(&calendar, &event_filter(range), &limits()).unwrap();
         prop_assert_eq!(actual, expected, "{} against [{}, {})", text, range_start, range_end);

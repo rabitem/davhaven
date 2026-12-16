@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use chrono::{Duration as Chrono, TimeZone as _};
+use davhaven_domain::time::{SignedDuration as Elapsed, UtcInstant};
 use davhaven_domain::{
     AppPassword, CalendarUserAddress, DomainName, FeedMode, FeedToken, ObjectId, PrincipalName, RequestId, RsvpToken,
     Scope, TenantSlug,
@@ -113,8 +113,8 @@ struct World {
     config: AuthConfig,
 }
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap()
+fn now() -> UtcInstant {
+    UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap()
 }
 
 fn deps(
@@ -224,13 +224,7 @@ impl World {
     }
 
     /// An API token of the given kind in `ACME` (system tokens belong to no tenant).
-    async fn api_token(
-        &self,
-        n: u128,
-        kind: TokenKind,
-        scopes: &[Scope],
-        expires_at: Option<DateTime<Utc>>,
-    ) -> Generated {
+    async fn api_token(&self, n: u128, kind: TokenKind, scopes: &[Scope], expires_at: Option<UtcInstant>) -> Generated {
         let generated = token(CredentialKind::ApiToken, self.ids.as_ref());
         let (hash, pepper_kid) = self.hash(CredentialKind::ApiToken, &generated.secret);
         let row = ApiToken {
@@ -295,7 +289,7 @@ impl World {
         generated
     }
 
-    async fn rsvp_token(&self, n: u128, expires_at: DateTime<Utc>) -> Generated {
+    async fn rsvp_token(&self, n: u128, expires_at: UtcInstant) -> Generated {
         let generated = token(CredentialKind::RsvpToken, self.ids.as_ref());
         let (hash, pepper_kid) = self.hash(CredentialKind::RsvpToken, &generated.secret);
         let row = RsvpToken {
@@ -445,7 +439,7 @@ async fn credentials_are_bound_to_their_surface() {
         .api_token(501, TokenKind::Tenant, &[Scope::PrincipalsRead], None)
         .await;
     let feed = world.feed_token(502).await;
-    let rsvp = world.rsvp_token(503, now() + Chrono::days(1)).await;
+    let rsvp = world.rsvp_token(503, now() + davhaven_domain::time::days(1)).await;
 
     for channel in [
         Channel::Api,
@@ -599,10 +593,10 @@ async fn revoked_expired_and_suspended_credentials_are_refused() {
             501,
             TokenKind::Tenant,
             &[Scope::PrincipalsRead],
-            Some(now() + Chrono::hours(1)),
+            Some(now() + Elapsed::from_hours(1)),
         )
         .await;
-    let rsvp = world.rsvp_token(503, now() + Chrono::hours(2)).await;
+    let rsvp = world.rsvp_token(503, now() + Elapsed::from_hours(2)).await;
     let feed = world.feed_token(502).await;
 
     // Expiry follows the clock.
@@ -610,7 +604,7 @@ async fn revoked_expired_and_suspended_credentials_are_refused() {
         world.bearer(&token, Channel::Api, None).await,
         AuthOutcome::Accepted(_)
     ));
-    world.clock.advance(Chrono::hours(1));
+    world.clock.advance(Elapsed::from_hours(1));
     assert_eq!(
         world.bearer(&token, Channel::Api, None).await,
         rejected(RejectReason::Expired)
@@ -620,7 +614,7 @@ async fn revoked_expired_and_suspended_credentials_are_refused() {
         world.authenticate(&as_rsvp, Channel::Rsvp, None).await,
         AuthOutcome::Accepted(_)
     ));
-    world.clock.advance(Chrono::hours(1));
+    world.clock.advance(Elapsed::from_hours(1));
     assert_eq!(
         world.authenticate(&as_rsvp, Channel::Rsvp, None).await,
         rejected(RejectReason::Expired)
@@ -726,7 +720,7 @@ async fn a_credential_whose_tenant_or_principal_cannot_be_found_is_refused_not_a
         .api_token(502, TokenKind::Principal, &[Scope::EventsRead], None)
         .await;
     let feed = world.feed_token(503).await;
-    let rsvp = world.rsvp_token(504, now() + Chrono::days(1)).await;
+    let rsvp = world.rsvp_token(504, now() + davhaven_domain::time::days(1)).await;
     let system = world
         .api_token(505, TokenKind::System, &[Scope::SystemTenants], None)
         .await;
@@ -789,7 +783,7 @@ async fn api_tokens_become_the_actor_their_kind_names() {
             502,
             TokenKind::Principal,
             &[Scope::EventsRead, Scope::McpRead],
-            Some(now() + Chrono::days(30)),
+            Some(now() + davhaven_domain::time::days(30)),
         )
         .await;
     let system = world
@@ -871,7 +865,12 @@ async fn token_rows_that_contradict_the_token_model_are_refused() {
         .api_token(501, TokenKind::Principal, &[Scope::McpRead], None)
         .await;
     let wrong_kind = world
-        .api_token(502, TokenKind::Tenant, &[Scope::McpRead], Some(now() + Chrono::days(1)))
+        .api_token(
+            502,
+            TokenKind::Tenant,
+            &[Scope::McpRead],
+            Some(now() + davhaven_domain::time::days(1)),
+        )
         .await;
     let system_scope = world
         .api_token(503, TokenKind::System, &[Scope::PrincipalsRead], None)
@@ -993,13 +992,13 @@ async fn cached_entries_expire_with_the_ttl() {
     assert_eq!(world.verifies(), 1);
     world
         .clock
-        .advance(Chrono::from_std(world.config.cache_ttl).unwrap() - Chrono::seconds(1));
+        .advance(Elapsed::try_from(world.config.cache_ttl).unwrap() - Elapsed::from_secs(1));
     assert!(matches!(
         world.bearer(&token, Channel::Api, None).await,
         AuthOutcome::Accepted(_)
     ));
     assert_eq!(world.verifies(), 1, "still remembered just before the TTL");
-    world.clock.advance(Chrono::seconds(1));
+    world.clock.advance(Elapsed::from_secs(1));
     assert!(matches!(
         world.bearer(&token, Channel::Api, None).await,
         AuthOutcome::Accepted(_)
@@ -1193,14 +1192,14 @@ async fn an_entry_never_outlives_the_expiry_of_its_token() {
             501,
             TokenKind::Principal,
             &[Scope::EventsRead],
-            Some(now() + Chrono::minutes(2)),
+            Some(now() + Elapsed::from_mins(2)),
         )
         .await;
     assert!(matches!(
         world.bearer(&token, Channel::Api, None).await,
         AuthOutcome::Accepted(_)
     ));
-    world.clock.advance(Chrono::minutes(2));
+    world.clock.advance(Elapsed::from_mins(2));
     assert_eq!(
         world.bearer(&token, Channel::Api, None).await,
         rejected(RejectReason::Expired)
@@ -1245,7 +1244,7 @@ async fn tenant_and_system_tokens_are_never_cached_so_their_secret_is_verified_e
 async fn feed_and_rsvp_tokens_are_never_cached() {
     let world = world();
     let feed = world.feed_token(502).await;
-    let rsvp = world.rsvp_token(503, now() + Chrono::days(1)).await;
+    let rsvp = world.rsvp_token(503, now() + davhaven_domain::time::days(1)).await;
     let as_feed = PresentedCredential::Feed(feed.presented.clone());
     let as_rsvp = PresentedCredential::Rsvp(rsvp.presented.clone());
     for _ in 0..3 {
@@ -1289,7 +1288,7 @@ async fn uses_are_recorded_in_batches_and_at_most_once_per_interval() {
         world.dav("anna@acme.example", &password, None).await;
         world.bearer(&token, Channel::Api, None).await;
         world.bearer(&system, Channel::Api, None).await;
-        world.clock.advance(Chrono::seconds(10));
+        world.clock.advance(Elapsed::from_secs(10));
     }
     let report = flusher.tick().await;
     assert_eq!(
@@ -1315,7 +1314,7 @@ async fn uses_are_recorded_in_batches_and_at_most_once_per_interval() {
     assert!(flusher.tick().await.is_idle());
     world
         .clock
-        .advance(Chrono::from_std(world.config.last_used_flush).unwrap());
+        .advance(Elapsed::try_from(world.config.last_used_flush).unwrap());
     world.dav("anna@acme.example", &password, None).await;
     let report = flusher.tick().await;
     assert_eq!(report.processed, 1);
@@ -1330,7 +1329,7 @@ async fn the_last_use_debounce_stays_bounded_however_many_credentials_are_used()
         passwords.push(world.app_password(1000 + n).await);
     }
     for password in &passwords {
-        world.clock.advance(Chrono::seconds(1));
+        world.clock.advance(Elapsed::from_secs(1));
         assert!(matches!(
             world.dav("anna@acme.example", password, None).await,
             AuthOutcome::Accepted(_)
@@ -1644,7 +1643,7 @@ async fn only_an_accepted_credential_is_moved() {
             503,
             TokenKind::Principal,
             &[Scope::EventsRead],
-            Some(now() + Chrono::hours(1)),
+            Some(now() + Elapsed::from_hours(1)),
         )
         .await;
     world
@@ -1659,7 +1658,7 @@ async fn only_an_accepted_credential_is_moved() {
             found.principal_status = Some(PrincipalStatus::Suspended);
         })
         .await;
-    world.clock.advance(Chrono::hours(2));
+    world.clock.advance(Elapsed::from_hours(2));
     let auth = rotated(&world);
 
     // A wrong secret under the right prefix.
@@ -1736,7 +1735,7 @@ async fn a_failing_store_does_not_fail_the_request_and_the_cache_does_not_move_c
     // When the cache has forgotten it, the next use moves the credential.
     world
         .clock
-        .advance(Chrono::from_std(world.config.cache_ttl).unwrap() + Chrono::seconds(1));
+        .advance(Elapsed::try_from(world.config.cache_ttl).unwrap() + Elapsed::from_secs(1));
     assert!(matches!(
         auth.authenticate(&basic(&password), &hint(Channel::Dav)).await.unwrap(),
         AuthOutcome::Accepted(_)

@@ -24,7 +24,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{Duration, SecondsFormat};
+use davhaven_domain::time::SignedDuration as Duration;
 use davhaven_ports::{
     Clock, HttpClient, PortError, PortErrorKind, PortLabel, RemoteCalendar, RemoteCalendarApi, RemoteChanges, observe,
 };
@@ -85,8 +85,8 @@ impl MicrosoftCalendars {
         Self {
             http,
             clock,
-            history: Duration::days(i64::from(history_days)),
-            future: Duration::days(i64::from(future_days)),
+            history: davhaven_domain::time::days(i64::from(history_days)),
+            future: davhaven_domain::time::days(i64::from(future_days)),
         }
     }
 }
@@ -199,10 +199,10 @@ impl RemoteCalendarApi for MicrosoftCalendars {
         observe(LABEL, "changes_since", async {
             let now = self.clock.now();
             let from = now
-                .checked_sub_signed(self.history)
+                .checked_sub(self.history)
                 .ok_or_else(|| PortError::internal("the window starts before the earliest time"))?;
             let until = now
-                .checked_add_signed(self.future)
+                .checked_add(self.future)
                 .ok_or_else(|| PortError::internal("the window ends after the latest time"))?;
             let mut url = base()?;
             url.path_segments_mut()
@@ -210,8 +210,8 @@ impl RemoteCalendarApi for MicrosoftCalendars {
                 .pop_if_empty()
                 .extend(["me", "calendars", calendar, "calendarView"]);
             url.query_pairs_mut()
-                .append_pair("startDateTime", &from.to_rfc3339_opts(SecondsFormat::Secs, true))
-                .append_pair("endDateTime", &until.to_rfc3339_opts(SecondsFormat::Secs, true))
+                .append_pair("startDateTime", &from.seconds_text())
+                .append_pair("endDateTime", &until.seconds_text())
                 .append_pair("$top", &PAGE_SIZE.to_string())
                 .append_pair("$select", EVENT_SELECT);
             let mut events: Vec<Event> = Vec::new();
@@ -236,7 +236,7 @@ impl RemoteCalendarApi for MicrosoftCalendars {
                     None => {
                         return Ok(RemoteChanges::snapshot(
                             convert(&events, now),
-                            now.to_rfc3339_opts(SecondsFormat::Secs, true),
+                            now.seconds_text(),
                         ));
                     }
                 }
@@ -340,10 +340,10 @@ mod tests {
         assert_eq!(first.header("prefer"), Some("outlook.body-content-type=\"text\""));
         assert_eq!(first.query_value("$top").as_deref(), Some("50"));
         assert!(first.query_value("$select").unwrap().contains("lastModifiedDateTime"));
-        let from = chrono::DateTime::parse_from_rfc3339(&first.query_value("startDateTime").unwrap()).unwrap();
-        let until = chrono::DateTime::parse_from_rfc3339(&first.query_value("endDateTime").unwrap()).unwrap();
+        let from = davhaven_domain::time::UtcInstant::parse(&first.query_value("startDateTime").unwrap()).unwrap();
+        let until = davhaven_domain::time::UtcInstant::parse(&first.query_value("endDateTime").unwrap()).unwrap();
         assert_eq!(
-            (until - from).num_days(),
+            (until - from).as_hours() / 24,
             90 + 365,
             "the window of the configuration around the time of the clock"
         );

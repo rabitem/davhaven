@@ -26,7 +26,7 @@ documents disagree, they win.
   printing outside tests; parsers use checked indexing.
 - Typed errors (`thiserror`); internal error text never reaches a client. The only stub is
   `AppError::unsupported()` / `PortError::unsupported()`.
-- Time and randomness only through `Clock` and `IdGenerator`; `Utc::now`, `SystemTime::now`, `Uuid::new_v4` and
+- Time and randomness only through `Clock` and `IdGenerator`; `jiff::Timestamp::now`, `SystemTime::now`, `Uuid::new_v4` and
   friends are disallowed by clippy. No `std::sync::Mutex` in async code.
 - Tenant isolation by construction: a transaction is bound to one tenant; invisible resources answer 404.
 - Secrets in `secrecy` types, never logged; outbound HTTP only through the egress policy.

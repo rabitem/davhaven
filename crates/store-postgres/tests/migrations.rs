@@ -598,22 +598,22 @@ async fn timestamps_come_from_the_injected_clock() {
         return;
     };
     let db = TestDatabase::create(&cluster).await;
-    let instant: chrono::DateTime<chrono::Utc> = "2031-02-03T04:05:06.123456789Z".parse().unwrap();
+    let instant: davhaven_domain::time::UtcInstant = "2031-02-03T04:05:06.123456789Z".parse().unwrap();
     db.clock.set(instant);
     let name = db.name().to_owned();
     let shared: Arc<dyn Database> = Arc::new(db);
     let world = davhaven_port_tests::store::fixtures::seed(&shared).await.unwrap();
     // The stored value is the clock's, truncated to the microseconds the column keeps.
     let mut owner = cluster.owner_connection(&name).await;
-    let stored: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT created_at FROM tenants WHERE id = $1")
+    let stored: davhaven_store_postgres::PgInstant = sqlx::query_scalar("SELECT created_at FROM tenants WHERE id = $1")
         .bind(world.a.as_uuid())
         .fetch_one(&mut owner)
         .await
         .unwrap();
     assert_eq!(
-        stored,
+        stored.0,
         "2031-02-03T04:05:06.123456Z"
-            .parse::<chrono::DateTime<chrono::Utc>>()
+            .parse::<davhaven_domain::time::UtcInstant>()
             .unwrap()
     );
 }
@@ -966,7 +966,7 @@ async fn a_dedicated_retention_role_keeps_the_purge_when_the_role_model_runs() {
         migration_url: Some(SecretString::from(cluster.url_for(retention.name, db.name()))),
         ..DatabaseConfig::default()
     };
-    let removed = migrate::purge_audit(&config, chrono::DateTime::UNIX_EPOCH)
+    let removed = migrate::purge_audit(&config, davhaven_domain::time::UtcInstant::UNIX_EPOCH)
         .await
         .expect("the retention role purges");
     assert_eq!(removed, 0, "there is nothing that old");
@@ -1278,7 +1278,7 @@ async fn an_rsvp_purge_removes_one_batch_and_takes_the_expired_tokens_first() {
     .execute(&mut owner)
     .await
     .unwrap();
-    let cutoff: chrono::DateTime<chrono::Utc> = "2026-06-01T00:00:00Z".parse().unwrap();
+    let cutoff: davhaven_domain::time::UtcInstant = "2026-06-01T00:00:00Z".parse().unwrap();
     let left = |what: &'static str| format!("SELECT count(*) FROM rsvp_tokens WHERE {what}");
 
     // One call removes at most one batch (5000 rows), so a retention tick has bounded work: the expired tokens fill it
@@ -1323,19 +1323,21 @@ async fn the_owner_job_purges_the_audit_log_in_batches_until_nothing_old_is_left
     .await
     .unwrap();
     let config = config(&cluster, db.name());
-    let cutoff: chrono::DateTime<chrono::Utc> = "2027-01-01T00:00:00Z".parse().unwrap();
+    let cutoff: davhaven_domain::time::UtcInstant = "2027-01-01T00:00:00Z".parse().unwrap();
     assert_eq!(
         migrate::purge_audit(&config, cutoff).await.unwrap(),
         10_007,
         "the job calls the function until a call removes less than a batch"
     );
-    let left: Vec<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar("SELECT at FROM audit_events")
+    let left: Vec<davhaven_store_postgres::PgInstant> = sqlx::query_scalar("SELECT at FROM audit_events")
         .fetch_all(&mut owner)
         .await
         .unwrap();
     assert_eq!(
-        left,
-        ["2028-01-01T00:00:00Z".parse::<chrono::DateTime<chrono::Utc>>().unwrap()]
+        left.into_iter().map(|t| t.0).collect::<Vec<_>>(),
+        ["2028-01-01T00:00:00Z"
+            .parse::<davhaven_domain::time::UtcInstant>()
+            .unwrap()]
     );
 }
 
@@ -1389,8 +1391,8 @@ async fn an_old_binary_keeps_the_event_types_a_newer_one_wrote() {
             active: true,
             failure_count: 0,
             disabled_reason: None,
-            created_at: chrono::DateTime::UNIX_EPOCH,
-            updated_at: chrono::DateTime::UNIX_EPOCH,
+            created_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
+            updated_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
             version: 1,
         })
         .await
@@ -1740,5 +1742,35 @@ async fn the_property_batch_read_is_driven_by_the_listed_calendars_and_uses_the_
             condition.contains("calendar_id"),
             "the scan names no calendar in its index condition ({condition}):\n{plan}"
         );
+    }
+}
+
+#[tokio::test]
+async fn timestamps_round_trip_on_both_sides_of_the_unix_and_postgres_epochs() {
+    use davhaven_domain::time::UtcInstant;
+    use davhaven_store_postgres::PgInstant;
+    let Some(cluster) = support::cluster() else {
+        return;
+    };
+    let mut conn = cluster.admin().await;
+    for text in [
+        "1900-01-01T00:00:00Z",
+        "1969-12-31T23:59:59.999999Z",
+        "1970-01-01T00:00:00Z",
+        "1999-12-31T23:59:59.000001Z",
+        "2000-01-01T00:00:00Z",
+        "2027-03-28T01:00:00.123456+05:30",
+    ] {
+        let instant: UtcInstant = text.parse().unwrap();
+        // Compare with PostgreSQL's own parser to catch symmetric codec errors.
+        let (stored, same): (PgInstant, bool) =
+            sqlx::query_as("SELECT $1::text::timestamptz, $1::text::timestamptz = $2::timestamptz")
+                .bind(text)
+                .bind(PgInstant(instant))
+                .fetch_one(&mut conn)
+                .await
+                .unwrap();
+        assert_eq!(stored.0, instant);
+        assert!(same);
     }
 }

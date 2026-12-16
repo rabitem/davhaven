@@ -145,10 +145,10 @@ pub(crate) async fn sync_subjects(
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
     use davhaven_app::AppServices;
     use davhaven_app::services::{NS_CALENDARSERVER, NS_DAV, PropertyName};
     use davhaven_app_fake::AppServicesExt as _;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{
         Access, CalendarKind, DavLimits, ETag, NotificationId, NotificationKind, ResourceKind, ResourcePath, Uid,
         privileges,
@@ -179,8 +179,8 @@ mod tests {
             size: u64::try_from(body.len()).unwrap(),
             body_xml: body,
             privileges: privileges(Access::Owner, CalendarKind::Personal, ResourceKind::Notification),
-            created_at: Utc.with_ymd_and_hms(2027, 1, 1, 0, 3, 0).unwrap(),
-            updated_at: Utc.with_ymd_and_hms(2027, 1, 2, 9, 30, 0).unwrap(),
+            created_at: UtcInstant::from_fields(2027, 1, 1, 0, 3, 0).unwrap(),
+            updated_at: UtcInstant::from_fields(2027, 1, 2, 9, 30, 0).unwrap(),
         }
     }
 

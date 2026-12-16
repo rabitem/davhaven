@@ -48,9 +48,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
 use davhaven_domain::audit::WebhookAudit;
 use davhaven_domain::events::WebhookPayload;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     AuditActor, AuditEvent, Envelope, EventId, EventPayload, EventType, OutboxId, TenantId, WebhookId,
 };
@@ -185,7 +185,7 @@ impl WebhookHandler {
         &self,
         tenant: TenantId,
         subscription: &davhaven_domain::WebhookSubscription,
-        now: DateTime<Utc>,
+        now: UtcInstant,
     ) -> Result<Vec<SigningKey>, &'static str> {
         let aad = SealAad::webhook_secret(tenant, subscription.id);
         let open = |sealed: &[u8]| -> Result<SigningKey, &'static str> {
@@ -197,7 +197,8 @@ impl WebhookHandler {
             SigningKey::parse(text).map_err(|_| "the signing secret is not valid")
         };
         let mut keys = vec![open(&subscription.sealed_secret)?];
-        let overlap = chrono::Duration::from_std(self.config.retry_window).unwrap_or(chrono::Duration::days(1));
+        let overlap = davhaven_domain::time::SignedDuration::try_from(self.config.retry_window)
+            .unwrap_or(davhaven_domain::time::days(1));
         if let (Some(previous), Some(rotated_at)) =
             (&subscription.sealed_secret_previous, subscription.secret_rotated_at)
             && now < rotated_at + overlap
@@ -216,7 +217,7 @@ impl WebhookHandler {
         delivery: &WebhookDelivery,
         details: Option<serde_json::Value>,
         keys: &[SigningKey],
-        now: DateTime<Utc>,
+        now: UtcInstant,
     ) -> Result<OutboundRequest, &'static str> {
         let mut body = WebhookEnvelope::from(&delivery.envelope);
         if let (Some(details), Some(data)) = (details, body.data.as_object_mut()) {
@@ -251,8 +252,8 @@ impl WebhookHandler {
     fn classify(
         result: Result<davhaven_ports::OutboundResponse, PortError>,
         record: &OutboxRecord,
-        now: DateTime<Utc>,
-        window: chrono::Duration,
+        now: UtcInstant,
+        window: davhaven_domain::time::SignedDuration,
     ) -> Outcome {
         let outcome = match result {
             Ok(response) => {
@@ -313,7 +314,7 @@ impl WebhookHandler {
         tenant: TenantId,
         delivery: &WebhookDelivery,
         outcome: &Outcome,
-        now: DateTime<Utc>,
+        now: UtcInstant,
     ) -> Result<Verdict, StoreError> {
         let mut tx = self.database.begin(tenant, TxMode::ReadWrite).await?;
         let current = match tx.webhooks().get_delivery(delivery.delivery).await {
@@ -400,7 +401,7 @@ impl WebhookHandler {
         tenant: TenantId,
         webhook: WebhookId,
         reason: &'static str,
-        now: DateTime<Utc>,
+        now: UtcInstant,
     ) -> Result<(), StoreError> {
         match tx.webhooks().get(webhook).await {
             Ok(subscription) if subscription.active => {}
@@ -442,7 +443,8 @@ impl WebhookHandler {
 
     /// Whether the retry window of the record has passed.
     fn window_ended(&self, record: &OutboxRecord) -> bool {
-        let window = chrono::Duration::from_std(self.config.retry_window).unwrap_or(chrono::Duration::days(1));
+        let window = davhaven_domain::time::SignedDuration::try_from(self.config.retry_window)
+            .unwrap_or(davhaven_domain::time::days(1));
         self.clock.now() >= record.created_at + window
     }
 
@@ -490,7 +492,8 @@ impl WebhookHandler {
             // A duplicate of a record that was handled already (a lease expired, the settlement was lost).
             return Ok(());
         }
-        let window = chrono::Duration::from_std(self.config.retry_window).unwrap_or(chrono::Duration::days(1));
+        let window = davhaven_domain::time::SignedDuration::try_from(self.config.retry_window)
+            .unwrap_or(davhaven_domain::time::days(1));
         let outcome = if loaded.subscription.active {
             // The details were read for the subscription as it was when the event fanned out; a subscription that
             // has switched them off since gets none.

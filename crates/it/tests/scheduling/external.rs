@@ -1,9 +1,9 @@
 //! Scheduling with people outside the tenant: iMIP mail, the RSVP page and the policy that governs both (PLAN 2.8,
 //! 2.13, 2.14).
 
-use chrono::Duration;
 use davhaven_testkit::davhaven_app::services::{CsrfToken, RecipientStatus, RsvpAnswer, ScheduleStatus};
 use davhaven_testkit::davhaven_domain::{ErrorKind, EventType, ExternalPolicy, PartStat, RsvpToken};
+use davhaven_testkit::time::SignedDuration as Duration;
 
 use super::support::{
     Org, Person, World, calendar_of, count_of, csrf_of, meeting, partstat_in, property_in, status_in,
@@ -256,7 +256,7 @@ async fn a_form_that_cannot_be_used_is_shown_again_with_a_notice_and_records_not
         );
     }
     // The token of the page is good for one hour: afterwards the form comes back with a fresh token.
-    world.clock.advance(Duration::minutes(61));
+    world.clock.advance(Duration::from_mins(61));
     let page = world
         .services
         .scheduling
@@ -418,12 +418,12 @@ async fn a_link_expires_seven_days_after_the_event_ended() {
     let Invited { world, acme, token, .. } = invited().await;
     let ctx = world.rsvp(&acme, &token);
     // The event is on 2027-03-10 from 09:00 to 10:00; the world starts on 2027-01-01.
-    world.clock.advance(Duration::days(75));
+    world.clock.advance(davhaven_testkit::time::days(75));
     assert!(
         world.services.scheduling.rsvp_page(&ctx).await.is_ok(),
         "2027-03-17 09:00 is before the end of the grace period"
     );
-    world.clock.advance(Duration::days(1));
+    world.clock.advance(davhaven_testkit::time::days(1));
     assert_eq!(
         world.services.scheduling.rsvp_page(&ctx).await.unwrap_err().kind(),
         ErrorKind::NotFound

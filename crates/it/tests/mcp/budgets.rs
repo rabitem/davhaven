@@ -7,10 +7,10 @@
 use std::collections::BTreeMap;
 use std::time::Duration as StdDuration;
 
-use chrono::Duration;
 use davhaven_testkit::davhaven_domain::{CalendarKind, Scope};
 use davhaven_testkit::davhaven_mcp::config::McpConfig;
 use davhaven_testkit::davhaven_ratelimit_memory::config::{BucketConfig, MemoryRateLimitConfig};
+use davhaven_testkit::time::SignedDuration as Duration;
 use serde_json::json;
 
 use super::support::{Mcp, Org, Person, World};
@@ -75,7 +75,7 @@ async fn reads_and_writes_have_budgets_of_their_own_per_token() {
     }
 
     // Time refills the bucket, a refused call having cost nothing.
-    world.clock.advance(Duration::seconds(20));
+    world.clock.advance(Duration::from_secs(20));
     assistant.ok("list_calendars", json!({})).await;
     assert_eq!(
         assistant.fails("list_calendars", json!({})).await["code"],
@@ -146,7 +146,7 @@ async fn refusals_are_audited_once_per_token_and_minute_with_the_total_of_the_mi
     );
 
     // The next minute: the refusals of the one that ended are recorded as a total, and the new one opens its own record.
-    world.clock.advance(Duration::seconds(61));
+    world.clock.advance(Duration::from_secs(61));
     for _ in 0..3 {
         assistant.ok("list_calendars", json!({})).await;
     }

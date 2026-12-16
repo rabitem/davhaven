@@ -14,7 +14,7 @@ use davhaven_testkit::davhaven_domain::{
 };
 use davhaven_testkit::davhaven_wire::mcp::ChangeScope;
 use davhaven_testkit::davhaven_wire::{EventView, GrantWrite, PrincipalWrite};
-use chrono::{TimeZone, Utc};
+use davhaven_testkit::time::UtcInstant;
 
 use super::support::{Org, Person, PortCalls, World, principal_body};
 
@@ -417,8 +417,8 @@ async fn the_attendees_of_a_write_cost_a_fixed_number_of_queries_whatever_their_
         event: EventView::from_data(EventData {
             uid: Some(Uid::parse(uid).unwrap()),
             summary: Some(uid.to_owned()),
-            start: Some(EventTime::Utc(Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap())),
-            end: Some(EventTime::Utc(Utc.with_ymd_and_hms(2027, 3, 1, 10, 0, 0).unwrap())),
+            start: Some(EventTime::Utc(UtcInstant::from_fields(2027, 3, 1, 9, 0, 0).unwrap())),
+            end: Some(EventTime::Utc(UtcInstant::from_fields(2027, 3, 1, 10, 0, 0).unwrap())),
             organizer: Some(organizer.clone()),
             attendees: Some(attendees),
             ..EventData::default()

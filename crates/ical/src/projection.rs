@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use calcard::icalendar::{ICalendarEntry, ICalendarValue};
-use chrono::{DateTime, TimeDelta, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{IcalLimits, TimeZoneName};
 
 use crate::calendar::{Kind, Length, Moment, Node, Param, Prop, entry_for_moment, entry_moment, param_text};
@@ -102,7 +102,7 @@ pub fn project_in_zone(
             "expand cannot be combined with limit-recurrence-set",
         ));
     }
-    let zones = Zones::for_tree(&calendar.root, Zone::from_tz(floating_zone.tz()));
+    let zones = Zones::for_tree(&calendar.root, Zone::from_name(floating_zone));
     let mut root = calendar.root.clone();
     if let Some(range) = &projection.expand {
         range.validate_bounded(limits)?;
@@ -139,11 +139,11 @@ fn is_recurrence_property(name: &Prop) -> bool {
 }
 
 /// How a moment is written in an expanded instance: UTC for zoned values, as is for dates and floating values.
-fn expanded_moment(zones: &Zones, like: &Moment, instant: DateTime<Utc>) -> Moment {
+fn expanded_moment(zones: &Zones, like: &Moment, instant: UtcInstant) -> Moment {
     match like {
         Moment::Date(_) => Moment::Date(zones.local_in_zone_of(like, instant).date()),
         Moment::Floating(_) => Moment::Floating(zones.local_in_zone_of(like, instant)),
-        Moment::Utc(_) | Moment::Zoned { .. } => Moment::Utc(instant.naive_utc()),
+        Moment::Utc(_) | Moment::Zoned { .. } => Moment::Utc(instant.civil()),
     }
 }
 
@@ -212,7 +212,7 @@ fn expanded_identity(rid: &Moment, zones: &Zones) -> Moment {
         Moment::Date(_) | Moment::Floating(_) | Moment::Utc(_) => rid.clone(),
         Moment::Zoned { .. } => zones
             .to_utc(rid)
-            .map_or_else(|| rid.clone(), |instant| Moment::Utc(instant.naive_utc())),
+            .map_or_else(|| rid.clone(), |instant| Moment::Utc(instant.civil())),
     }
 }
 
@@ -268,9 +268,9 @@ fn limit_freebusy(root: &mut Node, range: &TimeRange, zones: &Zones) {
                             .and_then(|moment| zones.to_utc(&moment));
                         let length = Length::from_duration(duration);
                         let until = from.and_then(|from| {
-                            let days = TimeDelta::try_days(length.days)?;
-                            let seconds = TimeDelta::try_seconds(length.seconds)?;
-                            from.checked_add_signed(days)?.checked_add_signed(seconds)
+                            let days = davhaven_domain::time::try_days(length.days)?;
+                            let seconds = davhaven_domain::time::try_seconds(length.seconds)?;
+                            from.checked_add(days)?.checked_add(seconds)
                         });
                         (from, until)
                     }
@@ -326,7 +326,7 @@ fn select(node: &Node, selection: &ComponentSelection) -> Node {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
     use crate::parse::parse;
@@ -335,11 +335,11 @@ mod tests {
         parse(text.as_bytes(), &IcalLimits::default()).unwrap()
     }
 
-    fn at(day: u32, hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 3, day, hour, 0, 0).unwrap()
+    fn at(day: u32, hour: u32) -> UtcInstant {
+        UtcInstant::from_fields(2027, 3, day, hour, 0, 0).unwrap()
     }
 
-    fn range(from: DateTime<Utc>, until: DateTime<Utc>) -> TimeRange {
+    fn range(from: UtcInstant, until: UtcInstant) -> TimeRange {
         TimeRange::new(Some(from), Some(until))
     }
 

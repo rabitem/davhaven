@@ -44,7 +44,6 @@
 //! `bootstrap` goes through the application services with the internal channel, so it leaves the same audit records and
 //! events as the management API does; `rotate-keys` audits through the resealers it runs.
 
-use chrono::{DateTime, Utc};
 use davhaven_app::maintenance::MaintenanceError;
 use davhaven_app::maintenance::api_tokens;
 use davhaven_app::maintenance::keys::{RotationReport, reseal_all};
@@ -52,6 +51,7 @@ use davhaven_app::maintenance::system_tokens::{self, SystemTokenInfo};
 use davhaven_app::services::{Conditions, TenantSpec};
 use davhaven_app::{AppCore, AppDeps, AppError, AppServices};
 use davhaven_crypto_local::sealer::LocalSealer;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     DomainName, ErrorKind, Locale, PrincipalName, RequestContext, RequestId, Scope, ScopeSet, TenantId, TenantSettings,
     TenantSlug, TimeZoneName, TokenId, TokenKind,
@@ -213,7 +213,7 @@ pub struct BootstrapRequest {
     /// The scopes of the token.
     pub scopes: ScopeSet,
     /// When the token expires, if it should.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<UtcInstant>,
 }
 
 /// What happened to the token of a command that makes sure one exists (`admin bootstrap`, `admin principal-token create`).
@@ -336,7 +336,7 @@ pub enum SystemTokenOutcome {
 pub async fn system_token(
     deps: &AppDeps,
     label: &str,
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<UtcInstant>,
     sink: &TokenSink,
     stdout: &mut dyn std::io::Write,
 ) -> Result<SystemTokenOutcome, ServerError> {
@@ -488,7 +488,7 @@ pub struct PrincipalTokenRequest {
     /// The scopes of the token (`mcp:*` need an expiry and a tenant that switched MCP on).
     pub scopes: ScopeSet,
     /// When the token expires, if it should.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<UtcInstant>,
 }
 
 /// Makes sure a principal token of `request.principal` labelled `request.label` exists, like `bootstrap` does for the
@@ -1065,7 +1065,7 @@ mod tests {
     async fn an_existing_token_that_differs_in_its_expiry_is_reported() {
         let world = world().await;
         let mut expiring = request("deploy");
-        expiring.expires_at = Some(world.deps.clock.now() + chrono::TimeDelta::days(30));
+        expiring.expires_at = Some(world.deps.clock.now() + davhaven_domain::time::days(30));
         run(&world, &expiring, &TokenSink::Stdout).await.unwrap();
         // Same label, now without an expiry: the token that exists does expire.
         let outcome = run(&world, &request("deploy"), &TokenSink::Stdout).await.unwrap();
@@ -1082,7 +1082,7 @@ mod tests {
         );
         // Asking for an expiry again, a moment later, is no difference: both expire.
         let mut again = expiring.clone();
-        again.expires_at = Some(world.deps.clock.now() + chrono::TimeDelta::days(30));
+        again.expires_at = Some(world.deps.clock.now() + davhaven_domain::time::days(30));
         let outcome = run(&world, &again, &TokenSink::Stdout).await.unwrap();
         assert!(
             matches!(
@@ -1392,7 +1392,7 @@ mod tests {
             principal: PrincipalName::parse(principal).unwrap(),
             label: label.to_owned(),
             scopes: scopes.iter().copied().collect(),
-            expires_at: days.map(|days| world.deps.clock.now() + chrono::TimeDelta::days(days)),
+            expires_at: days.map(|days| world.deps.clock.now() + davhaven_domain::time::days(days)),
         }
     }
 
@@ -1446,8 +1446,12 @@ mod tests {
         assert_eq!(token.scopes, asked.scopes);
         // The store keeps microseconds.
         assert_eq!(
-            token.expires_at.map(|at| at.timestamp_micros()),
-            asked.expires_at.map(|at| at.timestamp_micros())
+            token
+                .expires_at
+                .map(davhaven_domain::time::UtcInstant::timestamp_micros),
+            asked
+                .expires_at
+                .map(davhaven_domain::time::UtcInstant::timestamp_micros)
         );
         let secret = std::fs::read_to_string(&file).unwrap().trim().to_owned();
         assert!(secret.starts_with("dvh_pat_"), "{secret}");

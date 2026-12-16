@@ -17,7 +17,6 @@ davhaven-ical.workspace = true
 axum.workspace = true
 base64.workspace = true
 bytes.workspace = true
-chrono.workspace = true
 http.workspace = true
 http-body-util.workspace = true
 quick-xml.workspace = true

@@ -12,7 +12,7 @@
 //!   organizer's next version replaces the copy.
 
 use calcard::icalendar::{ICalendarEntry, ICalendarValue, Uri};
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarUserAddress, PartStat, Uid};
 
 use super::message::{ItipMessage, is_link_text};
@@ -40,7 +40,7 @@ pub struct ReplySpec<'a> {
     /// The `SEQUENCE` of the copy the answer is about (a negative number counts as 0).
     pub sequence: i32,
     /// The `DTSTAMP` of the message (from the `Clock`).
-    pub dtstamp: DateTime<Utc>,
+    pub dtstamp: UtcInstant,
     /// The attendee's remark.
     pub comment: Option<&'a str>,
 }

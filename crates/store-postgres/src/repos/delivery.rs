@@ -1,7 +1,7 @@
 //! The outbox, webhook subscriptions and deliveries, provider accounts and OAuth states.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarId, DeliveryId, EventId, EventType, ExternalAccount, ExternalAccountId, ExternalAccountStatus, OutboxId,
     PrincipalId, TenantId, WebhookId, WebhookSubscription,
@@ -25,11 +25,15 @@ pub(super) struct OutboxRow {
     schema_version: i32,
     status: String,
     attempts: i32,
-    next_attempt_at: DateTime<Utc>,
-    locked_until: Option<DateTime<Utc>>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    next_attempt_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    locked_until: Option<UtcInstant>,
     last_error: Option<String>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
 }
 
 impl OutboxRow {
@@ -78,8 +82,8 @@ impl OutboxRepo for PgTx {
                     .bind(kind)
                     .bind(payload)
                     .bind(i32::try_from(schema_version).unwrap_or(i32::MAX))
-                    .bind(due)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(due))
+                    .bind(crate::time::PgInstant(now))
                     .execute(&mut *conn)
                     .await
                     .db()?;
@@ -148,7 +152,7 @@ impl OutboxRepo for PgTx {
                     )
                     .bind(tenant)
                     .bind(id.as_uuid())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_optional(&mut *conn)
                     .await
                     .db()?;
@@ -178,14 +182,17 @@ struct WebhookRow {
     description: Option<String>,
     sealed_secret: Vec<u8>,
     sealed_secret_previous: Option<Vec<u8>>,
-    secret_rotated_at: Option<DateTime<Utc>>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    secret_rotated_at: Option<UtcInstant>,
     events: Vec<String>,
     include_details: bool,
     active: bool,
     failure_count: i32,
     disabled_reason: Option<String>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -229,9 +236,12 @@ struct DeliveryRow {
     attempts: i32,
     response_status: Option<i32>,
     last_error: Option<String>,
-    at: DateTime<Utc>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -343,13 +353,13 @@ impl WebhookRepo for PgTx {
                     .bind(subscription.description.as_deref())
                     .bind(&subscription.sealed_secret)
                     .bind(subscription.sealed_secret_previous.as_deref())
-                    .bind(subscription.secret_rotated_at.map(micros))
+                    .bind(subscription.secret_rotated_at.map(micros).map(crate::time::PgInstant))
                     .bind(event_names(&subscription.events))
                     .bind(subscription.include_details)
                     .bind(subscription.active)
                     .bind(i32::try_from(subscription.failure_count).unwrap_or(i32::MAX))
                     .bind(subscription.disabled_reason.as_deref())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -386,12 +396,12 @@ impl WebhookRepo for PgTx {
                     .bind(subscription.description.as_deref())
                     .bind(&subscription.sealed_secret)
                     .bind(subscription.sealed_secret_previous.as_deref())
-                    .bind(subscription.secret_rotated_at.map(micros))
+                    .bind(subscription.secret_rotated_at.map(micros).map(crate::time::PgInstant))
                     .bind(event_names(&subscription.events))
                     .bind(subscription.include_details)
                     .bind(subscription.active)
                     .bind(subscription.disabled_reason.as_deref())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(expected_version)
                     .bind(event_names(EventType::ALL))
                     .fetch_optional(&mut *conn)
@@ -498,7 +508,7 @@ impl WebhookRepo for PgTx {
                     .bind(tenant)
                     .bind(id.as_uuid())
                     .bind(&reason)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .execute(&mut *conn)
                     .await
                     .db()?
@@ -535,8 +545,8 @@ impl WebhookRepo for PgTx {
                     .bind(i32::try_from(delivery.attempts).unwrap_or(i32::MAX))
                     .bind(delivery.response_status.map(i32::from))
                     .bind(delivery.last_error.as_deref())
-                    .bind(micros(delivery.at))
-                    .bind(now)
+                    .bind(crate::time::PgInstant(micros(delivery.at)))
+                    .bind(crate::time::PgInstant(now))
                     .fetch_optional(&mut *conn)
                     .await
                     .db()?;
@@ -640,8 +650,8 @@ impl WebhookRepo for PgTx {
                     .bind(i32::try_from(delivery.attempts).unwrap_or(i32::MAX))
                     .bind(delivery.response_status.map(i32::from))
                     .bind(delivery.last_error.as_deref())
-                    .bind(micros(delivery.at))
-                    .bind(now)
+                    .bind(crate::time::PgInstant(micros(delivery.at)))
+                    .bind(crate::time::PgInstant(now))
                     .bind(expected_version)
                     .fetch_optional(&mut *conn)
                     .await
@@ -676,8 +686,10 @@ struct AccountRow {
     sync_state: serde_json::Value,
     status: String,
     last_error: Option<String>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -774,7 +786,7 @@ impl ExternalAccountRepo for PgTx {
                     .bind(&account.sync_state)
                     .bind(account.status.as_str())
                     .bind(account.last_error.as_deref())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -805,7 +817,7 @@ impl ExternalAccountRepo for PgTx {
                     .bind(&account.sync_state)
                     .bind(account.status.as_str())
                     .bind(account.last_error.as_deref())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(expected_version)
                     .fetch_optional(&mut *conn)
                     .await
@@ -859,9 +871,12 @@ struct OAuthStateRow {
     provider: String,
     state_hash: Vec<u8>,
     pkce_verifier_sealed: Vec<u8>,
-    expires_at: DateTime<Utc>,
-    used_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    expires_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    used_at: Option<UtcInstant>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
 }
 
 impl OAuthStateRow {
@@ -900,9 +915,9 @@ impl OAuthStateRepo for PgTx {
                     .bind(&state.provider)
                     .bind(&state.state_hash)
                     .bind(&state.pkce_verifier_sealed)
-                    .bind(micros(state.expires_at))
-                    .bind(state.used_at.map(micros))
-                    .bind(now)
+                    .bind(crate::time::PgInstant(micros(state.expires_at)))
+                    .bind(state.used_at.map(micros).map(crate::time::PgInstant))
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -927,7 +942,7 @@ impl OAuthStateRepo for PgTx {
                     ))
                     .bind(tenant)
                     .bind(&hash)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_optional(&mut *conn)
                     .await
                     .db()?;

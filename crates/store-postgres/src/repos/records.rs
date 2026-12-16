@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{AuditActor, PrincipalId, TenantId, TokenId};
 use davhaven_ports::{
     AuditFilter, AuditRepo, AuditRow, IdempotencyClaim, IdempotencyRecord, IdempotencyRepo, IdempotencyStatus,
@@ -28,7 +28,8 @@ struct IdempotencyRow {
     status: String,
     response_status: Option<i32>,
     response: Option<serde_json::Value>,
-    expires_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    expires_at: UtcInstant,
 }
 
 impl IdempotencyRow {
@@ -61,7 +62,7 @@ impl PgTx {
         &mut self,
         record: IdempotencyRecord,
         lease: Duration,
-    ) -> Result<(IdempotencyClaim, DateTime<Utc>), StoreError> {
+    ) -> Result<(IdempotencyClaim, UtcInstant), StoreError> {
         let now = micros(self.clock.now());
         let lease_until = micros(lease_end(now, lease));
         let tenant = self.tenant.as_uuid();
@@ -95,9 +96,9 @@ impl PgTx {
                         .bind(&owned.method)
                         .bind(&owned.path)
                         .bind(&owned.fingerprint)
-                        .bind(micros(owned.expires_at))
-                        .bind(now)
-                        .bind(lease_until)
+                        .bind(crate::time::PgInstant(micros(owned.expires_at)))
+                        .bind(crate::time::PgInstant(now))
+                        .bind(crate::time::PgInstant(lease_until))
                         .fetch_optional(&mut *conn)
                         .await
                         .db()?;
@@ -134,7 +135,7 @@ impl PgTx {
         &mut self,
         token: TokenId,
         key: &str,
-        lease_until: Option<DateTime<Utc>>,
+        lease_until: Option<UtcInstant>,
         response_status: u16,
         response: Option<serde_json::Value>,
     ) -> Result<(), StoreError> {
@@ -154,8 +155,8 @@ impl PgTx {
                 .bind(&key)
                 .bind(i32::from(response_status))
                 .bind(response)
-                .bind(now)
-                .bind(lease_until.map(micros))
+                .bind(crate::time::PgInstant(now))
+                .bind(lease_until.map(micros).map(crate::time::PgInstant))
                 .execute(&mut *conn)
                 .await
                 .db()?
@@ -187,7 +188,7 @@ impl PgTx {
         &mut self,
         token: TokenId,
         key: &str,
-        lease_until: Option<DateTime<Utc>>,
+        lease_until: Option<UtcInstant>,
     ) -> Result<(), StoreError> {
         let tenant = self.tenant.as_uuid();
         let key = key.to_owned();
@@ -201,7 +202,7 @@ impl PgTx {
                 .bind(tenant)
                 .bind(token.as_uuid())
                 .bind(&key)
-                .bind(lease_until.map(micros))
+                .bind(lease_until.map(micros).map(crate::time::PgInstant))
                 .execute(&mut *conn)
                 .await
                 .db()?;
@@ -249,7 +250,7 @@ impl IdempotencyRepo for PgTx {
         &mut self,
         token: TokenId,
         key: &str,
-        lease_until: DateTime<Utc>,
+        lease_until: UtcInstant,
         response_status: u16,
         response: Option<serde_json::Value>,
     ) -> Result<(), StoreError> {
@@ -264,12 +265,7 @@ impl IdempotencyRepo for PgTx {
         observed!("idempotency.release", self.release_key(token, key, None).await)
     }
 
-    async fn release_leased(
-        &mut self,
-        token: TokenId,
-        key: &str,
-        lease_until: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    async fn release_leased(&mut self, token: TokenId, key: &str, lease_until: UtcInstant) -> Result<(), StoreError> {
         observed!(
             "idempotency.release_leased",
             self.release_key(token, key, Some(lease_until)).await
@@ -286,7 +282,8 @@ struct AuditEventRow {
     action: String,
     target: Option<String>,
     details: serde_json::Value,
-    at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    at: UtcInstant,
 }
 
 impl AuditEventRow {
@@ -324,7 +321,7 @@ impl AuditRepo for PgTx {
                     .bind(record.action)
                     .bind(record.target)
                     .bind(record.details)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .execute(&mut *conn)
                     .await
                     .db()?;
@@ -351,8 +348,8 @@ impl AuditRepo for PgTx {
             ))
             .bind(self.tenant.as_uuid())
             .bind(filter.action.as_deref())
-            .bind(filter.since.map(micros))
-            .bind(filter.until.map(micros))
+            .bind(filter.since.map(micros).map(crate::time::PgInstant))
+            .bind(filter.until.map(micros).map(crate::time::PgInstant))
             .bind(filter.principal.map(|principal: PrincipalId| principal.to_string()))
             .bind(filter.target.as_deref())
             .bind(page.after)

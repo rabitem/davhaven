@@ -12,7 +12,6 @@ use async_trait::async_trait;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
-use chrono::{DateTime, Utc};
 use davhaven_app::AppServices;
 use davhaven_app::error::{AppError, AppResult};
 use davhaven_app::services::{
@@ -24,6 +23,7 @@ use davhaven_app::services::{
 };
 use davhaven_app_fake::seed::{self, ANNA_TOKEN};
 use davhaven_app_fake::{FakeApp, FakeWorld};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarId, EventTime, PrincipalName, RequestContext, ResourcePath, Scope, ScopeSet, SyncToken, TenantSlug,
     TokenKind,
@@ -55,13 +55,13 @@ pub(crate) const EVENTS_ONLY_TOKEN: &str = "dvh_pat_eventsonly_secret";
 pub(crate) const BEN_TOKEN: &str = "dvh_pat_fakeben0000_secret";
 
 /// The time `NOW` as a value.
-pub(crate) fn now() -> DateTime<Utc> {
+pub(crate) fn now() -> UtcInstant {
     at(NOW)
 }
 
 /// A time from RFC 3339 text.
-pub(crate) fn at(text: &str) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&Utc)
+pub(crate) fn at(text: &str) -> UtcInstant {
+    UtcInstant::parse(text).unwrap()
 }
 
 /// The standard fake world with the extra tokens of these tests.

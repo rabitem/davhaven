@@ -3,16 +3,16 @@
 //! second copy of the event (PLAN 2.8, duplicate suppression), so the meeting is in a calendar that is not theirs and
 //! has to count all the same, whether or not their client ever listed its home.
 
-use chrono::{DateTime, TimeZone, Utc};
 use davhaven_testkit::davhaven_app::services::{
     BusyKind, BusyPeriod, FreeBusyRequest, FreeBusyTarget, InvitationResponse, ObjectRef, ObjectSelector, TimeRange,
 };
 use davhaven_testkit::davhaven_domain::{CalendarKind, GrantAccess, PartStat, Scope, Uid};
+use davhaven_testkit::time::UtcInstant;
 
 use super::support::{Org, Person, World, in_collection, meeting};
 
-fn at(hour: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 3, 10, hour, 0, 0).unwrap()
+fn at(hour: u32) -> UtcInstant {
+    UtcInstant::from_fields(2027, 3, 10, hour, 0, 0).unwrap()
 }
 
 fn nine_to_ten() -> Vec<BusyPeriod> {
@@ -32,7 +32,7 @@ async fn busy_of(world: &World, org: &Org, asker: &Person, who: &Person) -> Vec<
             &world.dav(org, asker),
             FreeBusyRequest {
                 target: FreeBusyTarget::Addresses(vec![who.address()]),
-                range: TimeRange::new(Some(at(0)), Some(at(0) + chrono::Duration::days(1))),
+                range: TimeRange::new(Some(at(0)), Some(at(0) + davhaven_testkit::time::days(1))),
             },
         )
         .await

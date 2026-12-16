@@ -4,7 +4,7 @@
 use davhaven_domain::{CalendarUserAddress, EventTime, IcalLimits, ItipMethod, PartStat, TimeZoneName};
 use std::fmt::Write as _;
 
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use davhaven_domain::time::UtcInstant;
 
 use super::*;
 use crate::error::{IcalError, LimitKind};
@@ -29,10 +29,9 @@ fn unfolded(calendar: &ParsedCalendar) -> String {
 
 fn berlin(day: u32, hour: u32) -> EventTime {
     EventTime::Zoned {
-        local: NaiveDate::from_ymd_opt(2027, 3, day)
+        local: davhaven_domain::time::date(2027, 3, day)
             .unwrap()
-            .and_hms_opt(hour, 0, 0)
-            .unwrap(),
+            .to_datetime(davhaven_domain::time::hms(hour, 0, 0).unwrap()),
         zone: TimeZoneName::parse("Europe/Berlin").unwrap(),
     }
 }
@@ -294,8 +293,8 @@ fn organizer_updates_raise_the_sequence_and_reset_the_answers() {
 }
 
 /// The moment the messages of the tests are built (later than the `DTSTAMP` of the stored copies).
-fn stamp() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 2, 1, 10, 0, 0).unwrap()
+fn stamp() -> UtcInstant {
+    UtcInstant::from_fields(2027, 2, 1, 10, 0, 0).unwrap()
 }
 
 fn spec(method: ItipMethod, recipient: &str) -> MessageSpec {

@@ -15,7 +15,6 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use davhaven_testkit::axum::Router;
 
-use chrono::{DateTime, Duration, Utc};
 use davhaven_testkit::Actor as WireActor;
 use davhaven_testkit::davhaven_app::policy::DefaultPolicy;
 use davhaven_testkit::davhaven_app::services::{
@@ -50,6 +49,7 @@ use davhaven_testkit::davhaven_wire::{
     TenantView, TenantWrite,
 };
 use davhaven_testkit::handles::{McpHandle, mcp_message};
+use davhaven_testkit::time::UtcInstant;
 use davhaven_testkit::transport::{InProcess, TestResponse, Transport};
 use secrecy::SecretString;
 use serde_json::{Value, json};
@@ -202,7 +202,7 @@ impl World {
     }
 
     /// The present of the world's clock.
-    pub(crate) fn now(&self) -> DateTime<Utc> {
+    pub(crate) fn now(&self) -> UtcInstant {
         self.clock.now()
     }
 
@@ -268,7 +268,7 @@ impl World {
         &self,
         org: &Org,
         scopes: &[Scope],
-        expires_at: Option<DateTime<Utc>>,
+        expires_at: Option<UtcInstant>,
     ) -> RequestContext {
         let created = self
             .services
@@ -581,7 +581,7 @@ impl World {
     /// A token of `person` with `scopes` and an expiry in 30 days, minted by the credential service: the secret the
     /// assistant presents.
     pub(crate) async fn token(&self, org: &Org, person: &Person, scopes: &[Scope]) -> String {
-        self.mint(org, person, scopes, self.clock.now() + Duration::days(30))
+        self.mint(org, person, scopes, self.clock.now() + davhaven_testkit::time::days(30))
             .await
             .secret
     }
@@ -592,7 +592,7 @@ impl World {
         org: &Org,
         person: &Person,
         scopes: &[Scope],
-        expires_at: DateTime<Utc>,
+        expires_at: UtcInstant,
     ) -> ApiTokenCreated {
         self.services
             .credentials
@@ -634,7 +634,7 @@ impl World {
                     principal: Some(person.name.clone()),
                     label: "assistant".to_owned(),
                     scopes: ScopeSet::of(scopes),
-                    expires_at: Some(self.now() + Duration::days(30)),
+                    expires_at: Some(self.now() + davhaven_testkit::time::days(30)),
                     allowed_origins: Vec::new(),
                 },
             )
@@ -654,7 +654,7 @@ impl World {
                     principal: Some(person.name.clone()),
                     label: "assistant".to_owned(),
                     scopes: ScopeSet::of(&[Scope::McpRead]),
-                    expires_at: Some(self.now() + Duration::days(30)),
+                    expires_at: Some(self.now() + davhaven_testkit::time::days(30)),
                     allowed_origins: Vec::new(),
                 },
             )

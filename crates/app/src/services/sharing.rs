@@ -1,7 +1,7 @@
 //! Calendar sharing: CalendarServer invitations and replies, API grants and notifications.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarUserAddress, ETag, GrantAccess, NotificationId, NotificationKind, PrincipalName, PrivilegeSet,
     RequestContext, ResourcePath, Uid,
@@ -104,10 +104,10 @@ pub struct NotificationView {
     /// from the access the caller has to the collection: the DAV layer renders it and decides nothing.
     pub privileges: PrivilegeSet,
     /// When the notification was created.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// When the notification was last written. The application rewrites an invitation in place when the access of
     /// the sharee changes, so this is the date that goes with the entity tag (`Last-Modified`).
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
 }
 
 /// Sharing and grants (PLAN 2.9).

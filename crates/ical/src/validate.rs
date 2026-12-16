@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use calcard::icalendar::{ICalendarValue, Uri};
-use chrono::NaiveDateTime;
+use davhaven_domain::time::CivilTime;
 use davhaven_domain::{CalendarUserAddress, ComponentKind, IcalLimits, Uid};
 
 use crate::calendar::{
@@ -195,10 +195,10 @@ fn at_most_once(node: &Node, property: &Prop) -> Result<(), IcalError> {
 }
 
 /// The date bounds as wall-clock values.
-fn bounds(limits: &IcalLimits) -> (Option<NaiveDateTime>, Option<NaiveDateTime>) {
+fn bounds(limits: &IcalLimits) -> (Option<CivilTime>, Option<CivilTime>) {
     (
-        limits.min_date_time().map(|at| at.naive_utc()),
-        limits.max_date_time().map(|at| at.naive_utc()),
+        limits.min_date_time().map(davhaven_domain::time::UtcInstant::civil),
+        limits.max_date_time().map(davhaven_domain::time::UtcInstant::civil),
     )
 }
 

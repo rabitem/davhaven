@@ -55,8 +55,8 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, DurationRound, TimeDelta, Utc};
 use davhaven_domain::TenantId;
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use uuid::Uuid;
 
 use crate::error::StoreError;
@@ -126,16 +126,17 @@ impl TxMode {
 
 /// Truncates a timestamp to the microseconds PostgreSQL stores. Both adapters stamp rows with the injected clock
 /// through this function, so what one returns equals what the other returns and what a later read finds.
-pub fn micros(time: DateTime<Utc>) -> DateTime<Utc> {
-    time.duration_trunc(TimeDelta::microseconds(1)).unwrap_or(time)
+pub fn micros(time: UtcInstant) -> UtcInstant {
+    time.checked_sub(TimeDelta::from_nanos(i64::from(time.timestamp_subsec_nanos() % 1000)))
+        .unwrap_or(time)
 }
 
 /// The time `lease` after `now`, saturating at the largest representable time instead of overflowing.
-pub fn lease_end(now: DateTime<Utc>, lease: Duration) -> DateTime<Utc> {
-    TimeDelta::from_std(lease)
+pub fn lease_end(now: UtcInstant, lease: Duration) -> UtcInstant {
+    TimeDelta::try_from(lease)
         .ok()
-        .and_then(|delta| now.checked_add_signed(delta))
-        .unwrap_or(DateTime::<Utc>::MAX_UTC)
+        .and_then(|delta| now.checked_add(delta))
+        .unwrap_or(UtcInstant::MAX)
 }
 
 /// A request for one page of a list.
@@ -393,11 +394,11 @@ mod tests {
 
     #[test]
     fn microseconds_truncate_and_leases_saturate() {
-        let now = DateTime::from_timestamp(1_800_000_000, 123_456_789).unwrap();
+        let now = UtcInstant::from_timestamp(1_800_000_000, 123_456_789).unwrap();
         assert_eq!(micros(now).timestamp_subsec_nanos(), 123_456_000);
         assert_eq!(micros(micros(now)), micros(now), "truncating twice changes nothing");
-        assert_eq!(lease_end(now, Duration::from_secs(60)), now + TimeDelta::seconds(60));
-        assert_eq!(lease_end(now, Duration::MAX), DateTime::<Utc>::MAX_UTC);
+        assert_eq!(lease_end(now, Duration::from_secs(60)), now + TimeDelta::from_secs(60));
+        assert_eq!(lease_end(now, Duration::MAX), UtcInstant::MAX);
     }
 
     #[test]

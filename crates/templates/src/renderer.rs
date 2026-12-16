@@ -19,8 +19,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Datelike as _, Utc};
 use davhaven_domain::Locale;
+use davhaven_domain::time::UtcInstant;
 use davhaven_ports::{
     Clock, PluginError, PortError, PortLabel, RenderRequest, Rendered, TemplateName, TemplateRenderer, ThemeAsset,
     observe,
@@ -44,8 +44,8 @@ const MAX_SUBJECT_CHARS: usize = 300;
 const SAMPLE_NOW_TIMESTAMP: i64 = 1_799_748_000;
 
 /// The moment the checks at startup render with.
-pub(crate) fn sample_now() -> DateTime<Utc> {
-    DateTime::from_timestamp(SAMPLE_NOW_TIMESTAMP, 0).unwrap_or_default()
+pub(crate) fn sample_now() -> UtcInstant {
+    UtcInstant::from_timestamp(SAMPLE_NOW_TIMESTAMP, 0).unwrap_or_default()
 }
 
 /// A clock that stands at [`sample_now`]: the renderer that `davhaven config check` loads only to check the themes.
@@ -53,7 +53,7 @@ pub(crate) fn sample_now() -> DateTime<Utc> {
 struct SampleClock;
 
 impl Clock for SampleClock {
-    fn now(&self) -> DateTime<Utc> {
+    fn now(&self) -> UtcInstant {
         sample_now()
     }
 }
@@ -65,12 +65,12 @@ pub(crate) fn sample_clock() -> Arc<dyn Clock> {
 
 /// The reserved variable `now`: the moment in UTC in the form of the date objects of the models
 /// (`{ "date": "2027-01-12", "time": "10:00", "zone": "UTC" }`, which `when()` formats), and its `year`.
-fn now_value(now: DateTime<Utc>) -> serde_json::Value {
+fn now_value(now: UtcInstant) -> serde_json::Value {
     serde_json::json!({
-        "date": now.format("%Y-%m-%d").to_string(),
-        "time": now.format("%H:%M").to_string(),
+        "date": now.strftime("%Y-%m-%d").to_string(),
+        "time": now.strftime("%H:%M").to_string(),
         "zone": "UTC",
-        "year": now.year(),
+        "year": now.civil().year(),
     })
 }
 
@@ -79,12 +79,7 @@ fn now_value(now: DateTime<Utc>) -> serde_json::Value {
 /// # Errors
 ///
 /// A description of the problem when the model is not a JSON object.
-pub(crate) fn context(
-    model: &serde_json::Value,
-    locale: &str,
-    theme: &str,
-    now: DateTime<Utc>,
-) -> Result<Value, String> {
+pub(crate) fn context(model: &serde_json::Value, locale: &str, theme: &str, now: UtcInstant) -> Result<Value, String> {
     let serde_json::Value::Object(members) = model else {
         return Err("the model must be a JSON object".to_owned());
     };
@@ -92,7 +87,7 @@ pub(crate) fn context(
     members.insert("locale".to_owned(), serde_json::Value::String(locale.to_owned()));
     members.insert("theme".to_owned(), serde_json::Value::String(theme.to_owned()));
     members.insert("now".to_owned(), now_value(now));
-    members.insert("year".to_owned(), serde_json::Value::from(now.year()));
+    members.insert("year".to_owned(), serde_json::Value::from(now.civil().year()));
     Ok(Value::from(Serde(&members)))
 }
 
@@ -414,7 +409,7 @@ mod tests {
 
     #[test]
     fn contexts_add_the_reserved_variables_and_refuse_other_models() {
-        let now = DateTime::from_timestamp(1_799_748_000, 0).unwrap();
+        let now = UtcInstant::from_timestamp(1_799_748_000, 0).unwrap();
         let value = context(&json!({"a": 1, "locale": "x", "year": 1999}), "de", "default", now).unwrap();
         assert_eq!(
             value.get_attr("locale").unwrap().as_str(),
@@ -637,7 +632,7 @@ mod tests {
                 .subject
         };
         assert_eq!(subject(&renderer), "Busy 2027 2027-01-01 00:00 UTC");
-        clock.advance(chrono::Duration::days(366) + chrono::Duration::hours(13));
+        clock.advance(davhaven_domain::time::days(366) + davhaven_domain::time::SignedDuration::from_hours(13));
         assert_eq!(
             subject(&renderer),
             "Busy 2028 2028-01-02 13:00 UTC",

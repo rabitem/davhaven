@@ -21,7 +21,7 @@
 //!
 //! The text of the description is plain: the request asks Graph for it (`Prefer: outlook.body-content-type="text"`).
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use davhaven_domain::time::{CivilDate, CivilTime, UtcInstant};
 use davhaven_ports::RemoteChange;
 use serde::Deserialize;
 
@@ -77,15 +77,15 @@ pub(crate) struct Event {
 
 /// A local date-time as Graph writes it (`2026-10-28T09:00:00.0000000`; a trailing `Z` or offset is ignored, the zone is the one
 /// next to it).
-fn local(text: &str) -> Option<NaiveDateTime> {
+fn local(text: &str) -> Option<CivilTime> {
     let text: String = text.chars().take(27).collect();
-    NaiveDateTime::parse_from_str(&text, "%Y-%m-%dT%H:%M:%S%.f")
-        .or_else(|_| NaiveDateTime::parse_from_str(&text, "%Y-%m-%dT%H:%M:%S"))
+    CivilTime::strptime("%Y-%m-%dT%H:%M:%S%.f", &text)
+        .or_else(|_| CivilTime::strptime("%Y-%m-%dT%H:%M:%S", &text))
         .ok()
 }
 
-fn instant(text: Option<&str>) -> Option<DateTime<Utc>> {
-    text.and_then(local).map(|naive| naive.and_utc())
+fn instant(text: Option<&str>) -> Option<UtcInstant> {
+    text.and_then(local).and_then(UtcInstant::from_utc)
 }
 
 /// How a time is written.
@@ -116,8 +116,8 @@ fn zone_of(name: Option<&str>) -> Zone<'_> {
 }
 
 /// The text of a date-time property (`DTSTART`, `DTEND`) of a timed event.
-fn timed(name: &str, local: NaiveDateTime, zone: &Zone<'_>) -> String {
-    let text = local.format("%Y%m%dT%H%M%S");
+fn timed(name: &str, local: CivilTime, zone: &Zone<'_>) -> String {
+    let text = local.strftime("%Y%m%dT%H%M%S");
     match zone {
         Zone::Utc => format!("{name}:{text}Z"),
         Zone::Named(zone) => format!("{name};TZID={zone}:{text}"),
@@ -176,13 +176,13 @@ impl Ics {
         }
     }
 
-    fn timestamp(&mut self, name: &str, instant: DateTime<Utc>) {
-        self.line(&format!("{name}:{}", instant.format("%Y%m%dT%H%M%SZ")));
+    fn timestamp(&mut self, name: &str, instant: UtcInstant) {
+        self.line(&format!("{name}:{}", instant.strftime("%Y%m%dT%H%M%SZ")));
     }
 }
 
 /// The calendar object of an event, or nothing when it is cancelled or has no usable start.
-fn object(event: &Event, now: DateTime<Utc>) -> Option<String> {
+fn object(event: &Event, now: UtcInstant) -> Option<String> {
     if event.is_cancelled || event.id.is_empty() {
         return None;
     }
@@ -234,14 +234,14 @@ fn object(event: &Event, now: DateTime<Utc>) -> Option<String> {
         .and_then(|end| end.date_time.as_deref())
         .and_then(local);
     if event.is_all_day {
-        let first: NaiveDate = start_local.date();
-        ics.line(&format!("DTSTART;VALUE=DATE:{}", first.format("%Y%m%d")));
+        let first: CivilDate = start_local.date();
+        ics.line(&format!("DTSTART;VALUE=DATE:{}", first.strftime("%Y%m%d")));
         let last = end_local
-            .map(|end| end.date())
+            .map(CivilTime::date)
             .filter(|end| *end > first)
-            .or_else(|| first.succ_opt());
+            .or_else(|| first.tomorrow().ok());
         if let Some(last) = last {
-            ics.line(&format!("DTEND;VALUE=DATE:{}", last.format("%Y%m%d")));
+            ics.line(&format!("DTEND;VALUE=DATE:{}", last.strftime("%Y%m%d")));
         }
     } else {
         ics.line(&timed("DTSTART", start_local, &zone_of(start.time_zone.as_deref())));
@@ -256,7 +256,7 @@ fn object(event: &Event, now: DateTime<Utc>) -> Option<String> {
 
 /// The mirror's view of a listing of events: one change per event, in the order of the ids. `now` is the time stamp of an event
 /// that has none. An event that is cancelled or has no start is left out.
-pub(crate) fn convert(events: &[Event], now: DateTime<Utc>) -> Vec<RemoteChange> {
+pub(crate) fn convert(events: &[Event], now: UtcInstant) -> Vec<RemoteChange> {
     let mut out: Vec<RemoteChange> = events
         .iter()
         .filter_map(|event| {
@@ -276,10 +276,8 @@ pub(crate) fn convert(events: &[Event], now: DateTime<Utc>) -> Vec<RemoteChange>
 mod tests {
     use super::*;
 
-    fn now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-10-28T12:00:00Z")
-            .unwrap()
-            .with_timezone(&Utc)
+    fn now() -> UtcInstant {
+        UtcInstant::parse("2026-10-28T12:00:00Z").unwrap()
     }
 
     fn only(json: &str) -> String {

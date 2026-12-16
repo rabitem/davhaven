@@ -1,8 +1,8 @@
 use std::io;
 use std::sync::{Arc, PoisonError};
 
-use chrono::{TimeZone, Utc};
 use davhaven_domain::events::CalendarPayload;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{AuditActor, CalendarKind, EventId, EventPayload, EventType, TenantId};
 use tracing_subscriber::fmt::MakeWriter;
 use uuid::Uuid;
@@ -48,7 +48,7 @@ fn envelope() -> Envelope {
         EventId::from_uuid(Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_0abc)),
         EventType::CalendarCreated,
         TenantId::from_uuid(Uuid::from_u128(0x7e)),
-        Utc.with_ymd_and_hms(2027, 1, 1, 12, 0, 0).unwrap(),
+        UtcInstant::from_fields(2027, 1, 1, 12, 0, 0).unwrap(),
         AuditActor::system(),
         EventPayload::Calendar(CalendarPayload {
             calendar: davhaven_domain::CalendarId::from_uuid(Uuid::from_u128(0x0c0f_fee0)),

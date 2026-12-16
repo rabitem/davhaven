@@ -4,7 +4,7 @@
 //! verbatim bytes and answers `query` from it. The index only has to be a *superset* filter: the application
 //! re-checks every candidate exactly with `davhaven-ical` (PLAN 2.7, "Query semantics").
 
-use chrono::{DateTime, Utc};
+use crate::time::UtcInstant;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -59,14 +59,14 @@ pub struct ObjectIndex {
     /// range. Components that RFC 4791 section 9.9 anchors on another property are indexed on that anchor: a
     /// `VTODO` with only `DUE` has `first_start == last_end == DUE`, one with only `COMPLETED` has both at
     /// `COMPLETED`.
-    pub first_start: Option<DateTime<Utc>>,
+    pub first_start: Option<UtcInstant>,
     /// The end of the last instance in UTC (floating times padded); `None` when the set is unbounded (an
     /// infinite recurrence) or undated. The store keeps `None` as infinity. A component without `DTEND` or
     /// `DURATION` (or with a zero duration) is an instant: its `last_end` equals its `first_start`, except for a
     /// `DATE` start, which lasts one day (`last_end = DTSTART + P1D`). The pre-filter of
     /// [`ObjectIndex::may_overlap`] is closed at both ends and so admits every row of the RFC 4791 section 9.9
     /// table, including the ones that match when the range end or the range start touches the anchor.
-    pub last_end: Option<DateTime<Utc>>,
+    pub last_end: Option<UtcInstant>,
     /// Whether the object has recurrence rules or dates.
     pub is_recurring: bool,
     /// Whether the object is a scheduling object resource: it has an organizer and at least one attendee.
@@ -90,10 +90,10 @@ pub struct ObjectIndex {
 /// [`ObjectIndex::may_overlap`]). The ports crate, the in-memory store and the SQL of the PostgreSQL store
 /// (`last_end >= start AND first_start <= end`) all implement this function and are tested against it.
 pub fn interval_may_overlap(
-    first_start: Option<DateTime<Utc>>,
-    last_end: Option<DateTime<Utc>>,
-    range_start: Option<DateTime<Utc>>,
-    range_end: Option<DateTime<Utc>>,
+    first_start: Option<UtcInstant>,
+    last_end: Option<UtcInstant>,
+    range_start: Option<UtcInstant>,
+    range_end: Option<UtcInstant>,
 ) -> bool {
     let starts_before_range_end = match (first_start, range_end) {
         (Some(first), Some(end)) => first <= end,
@@ -115,7 +115,7 @@ impl ObjectIndex {
     /// rows of that table that anchor on `DUE`, `COMPLETED` or a zero-length component match when the range end
     /// *touches* the anchor (`end >= DUE`), and `DURATION:PT0S` or `DTEND == DTSTART` match when the range start
     /// equals the anchor. The exact filter of `davhaven-ical` removes the extra candidates.
-    pub fn may_overlap(&self, start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) -> bool {
+    pub fn may_overlap(&self, start: Option<UtcInstant>, end: Option<UtcInstant>) -> bool {
         interval_may_overlap(self.first_start, self.last_end, start, end)
     }
 
@@ -127,15 +127,15 @@ impl ObjectIndex {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use crate::time::UtcInstant;
 
     use super::*;
 
-    fn at(hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 3, 1, hour, 0, 0).unwrap()
+    fn at(hour: u32) -> UtcInstant {
+        UtcInstant::from_fields(2027, 3, 1, hour, 0, 0).unwrap()
     }
 
-    fn index(first_start: Option<DateTime<Utc>>, last_end: Option<DateTime<Utc>>) -> ObjectIndex {
+    fn index(first_start: Option<UtcInstant>, last_end: Option<UtcInstant>) -> ObjectIndex {
         ObjectIndex {
             uid: Uid::parse("uid-1").unwrap(),
             component: ComponentKind::Event,

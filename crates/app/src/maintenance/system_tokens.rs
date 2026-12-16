@@ -16,8 +16,8 @@
 //! logged at `info` with the target `davhaven::audit` (the id, the prefix and the label; never the secret), which is the
 //! record of who did what on the host that ran the command.
 
-use chrono::{DateTime, Utc};
 use davhaven_domain::credential_format::{TOKEN_PREFIX_RANDOM_BYTES, TOKEN_SECRET_RANDOM_BYTES};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{ApiToken, CredentialKind, Scope, ScopeSet, TokenId, TokenKind, TokenText};
 use davhaven_ports::{StoreError, UniqueKey};
 use secrecy::SecretString;
@@ -43,13 +43,13 @@ pub struct SystemTokenInfo {
     /// The scopes the token carries.
     pub scopes: ScopeSet,
     /// When the token expires, if it does.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<UtcInstant>,
     /// When the token was last used (flushed at most every 15 minutes).
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub last_used_at: Option<UtcInstant>,
     /// When the token was revoked, if it was.
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<UtcInstant>,
     /// When the token was created.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
 }
 
 impl SystemTokenInfo {
@@ -67,7 +67,7 @@ impl SystemTokenInfo {
     }
 
     /// Whether the token can authenticate at `now`: neither revoked nor expired.
-    pub fn is_valid_at(&self, now: DateTime<Utc>) -> bool {
+    pub fn is_valid_at(&self, now: UtcInstant) -> bool {
         self.revoked_at.is_none() && self.expires_at.is_none_or(|expires| expires > now)
     }
 }
@@ -138,7 +138,7 @@ pub async fn list(deps: &AppDeps) -> Result<Vec<SystemTokenInfo>, MaintenanceErr
 pub async fn create(
     deps: &AppDeps,
     label: &str,
-    expires_at: Option<DateTime<Utc>>,
+    expires_at: Option<UtcInstant>,
 ) -> Result<CreatedSystemToken, MaintenanceError> {
     let label = clean_label(label)?;
     let now = deps.clock.now();
@@ -231,7 +231,7 @@ pub async fn revoke(deps: &AppDeps, id: TokenId) -> Result<(), MaintenanceError>
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn a_token_is_valid_until_it_expires_or_is_revoked() {
-        let now = Utc.with_ymd_and_hms(2027, 5, 1, 12, 0, 0).unwrap();
+        let now = UtcInstant::from_fields(2027, 5, 1, 12, 0, 0).unwrap();
         let mut info = SystemTokenInfo {
             id: TokenId::from_uuid(uuid::Uuid::from_u128(1)),
             label: "deploy".to_owned(),
@@ -265,10 +265,10 @@ mod tests {
             created_at: now,
         };
         assert!(info.is_valid_at(now));
-        info.expires_at = Some(now + chrono::TimeDelta::hours(1));
+        info.expires_at = Some(now + davhaven_domain::time::SignedDuration::from_hours(1));
         assert!(info.is_valid_at(now));
         assert!(
-            !info.is_valid_at(now + chrono::TimeDelta::hours(1)),
+            !info.is_valid_at(now + davhaven_domain::time::SignedDuration::from_hours(1)),
             "the expiry is exclusive"
         );
         info.expires_at = None;
@@ -287,7 +287,7 @@ mod tests {
                 expires_at: None,
                 last_used_at: None,
                 revoked_at: None,
-                created_at: DateTime::UNIX_EPOCH,
+                created_at: UtcInstant::UNIX_EPOCH,
             },
             secret: SecretString::from("dvh_pat_abcdefghijkl_secretsecretsecret".to_owned()),
         };

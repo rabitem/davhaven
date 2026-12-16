@@ -8,7 +8,7 @@
 //! Event types and payload shapes are an external contract (webhook consumers, `events.schema.json`): they only
 //! grow, and an event type keeps its payload shape forever.
 
-use chrono::{DateTime, Utc};
+use crate::time::UtcInstant;
 use schemars::JsonSchema;
 use serde::de::Error as _;
 use serde::{Deserialize, Serialize};
@@ -382,7 +382,7 @@ pub struct Envelope {
     /// The tenant the event belongs to.
     pub tenant: TenantId,
     /// When the change was committed (from the `Clock`).
-    pub occurred_at: DateTime<Utc>,
+    pub occurred_at: UtcInstant,
     /// Who caused the event.
     pub actor: AuditActor,
     /// The payload; its shape is determined by `type`.
@@ -399,7 +399,7 @@ impl Envelope {
         id: EventId,
         event_type: EventType,
         tenant: TenantId,
-        occurred_at: DateTime<Utc>,
+        occurred_at: UtcInstant,
         actor: AuditActor,
         data: EventPayload,
     ) -> Result<Self, PayloadMismatch> {
@@ -427,7 +427,7 @@ impl<'de> Deserialize<'de> for Envelope {
             event_type: EventType,
             version: u32,
             tenant: TenantId,
-            occurred_at: DateTime<Utc>,
+            occurred_at: UtcInstant,
             actor: AuditActor,
             data: serde_json::Value,
         }
@@ -545,7 +545,7 @@ mod tests {
             EventId::from_uuid(Uuid::from_u128(100)),
             event_type,
             TenantId::from_uuid(Uuid::from_u128(200)),
-            DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+            UtcInstant::from_timestamp(1_800_000_000, 0).unwrap(),
             AuditActor::system(),
             sample_payload(event_type),
         )
@@ -620,7 +620,7 @@ mod tests {
             EventId::from_uuid(Uuid::from_u128(1)),
             EventType::RsvpAnswered,
             TenantId::from_uuid(Uuid::from_u128(2)),
-            DateTime::from_timestamp(0, 0).unwrap(),
+            UtcInstant::from_timestamp(0, 0).unwrap(),
             AuditActor::system(),
             sample_payload(EventType::PrincipalCreated),
         );

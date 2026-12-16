@@ -4,7 +4,7 @@
 use core::fmt;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarUserAddress, ETag, InboxItemId, PartStat, PrincipalName, PrivilegeSet, RequestContext, ResourcePath,
     TimeZoneName,
@@ -58,7 +58,7 @@ pub struct FreeBusyResult {
     pub entries: Vec<FreeBusyEntry>,
     /// When the answer was made, by the `Clock` of the application: the `DTSTAMP` of a `VFREEBUSY` that a protocol
     /// layer renders from it (the layers have no clock of their own).
-    pub generated_at: DateTime<Utc>,
+    pub generated_at: UtcInstant,
 }
 
 /// A search for times when everybody is free (MCP `find_free_slots`).
@@ -82,9 +82,9 @@ pub struct FindSlotsRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Slot {
     /// The start of the slot.
-    pub start: DateTime<Utc>,
+    pub start: UtcInstant,
     /// The end of the slot.
-    pub end: DateTime<Utc>,
+    pub end: UtcInstant,
 }
 
 /// The slots found.
@@ -131,7 +131,7 @@ pub struct InboxItemView {
     /// access the caller has to the inbox: the DAV layer renders it and decides nothing.
     pub privileges: PrivilegeSet,
     /// When the item was delivered.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
 }
 
 /// One entry of the answer of [`SchedulingService::inbox_get_many`].

@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use calcard::icalendar::{ICalendarParameterValue, ICalendarValue};
-use chrono::{DateTime, TimeDelta, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{IcalLimits, TimeZoneName};
 
 use crate::calendar::{Kind, Length, Node, PeriodEnd, Prop, entry_duration, entry_moment, entry_periods, entry_texts};
@@ -55,7 +55,7 @@ pub(crate) fn evaluate(
     let root = &calendar.root;
     let mut matcher = Matcher {
         root,
-        zones: Zones::for_tree(root, Zone::from_tz(zone.tz())),
+        zones: Zones::for_tree(root, Zone::from_name(zone)),
         limits,
         budget: Budget::new(limits),
         cache: HashMap::new(),
@@ -149,7 +149,10 @@ impl<'a> Matcher<'a> {
     /// thousands of instances in the range matches like any other (the step and time budgets still bound the
     /// work).
     fn components_in(&mut self, range: &TimeRange) -> Result<&HashSet<usize>, IcalError> {
-        let key = (range.start.map(|at| at.timestamp()), range.end.map(|at| at.timestamp()));
+        let key = (
+            range.start.map(UtcInstant::timestamp),
+            range.end.map(UtcInstant::timestamp),
+        );
         if !self.cache.contains_key(&key) {
             let mut engine = Engine::new(&self.zones, self.limits, self.budget).without_instance_limit();
             let mut found = HashSet::new();
@@ -205,8 +208,8 @@ impl<'a> Matcher<'a> {
                     PeriodEnd::At(end) => self.zones.to_utc(&end),
                     PeriodEnd::Length(length) => Length::from_duration(&length)
                         .total_seconds()
-                        .and_then(TimeDelta::try_seconds)
-                        .and_then(|delta| start.checked_add_signed(delta)),
+                        .and_then(davhaven_domain::time::try_seconds)
+                        .and_then(|delta| start.checked_add(delta)),
                 };
                 end.is_some_and(|end| {
                     range.start.is_none_or(|from| from < end) && range.end.is_none_or(|to| to > start)
@@ -225,11 +228,11 @@ impl<'a> Matcher<'a> {
             .map(|duration| Length::from_duration(&duration));
         let repeats = alarm.integer(&Prop::Repeat).unwrap_or(0).clamp(0, MAX_ALARM_REPEATS);
         let step = interval.and_then(Length::total_seconds);
-        let fires = |first: DateTime<Utc>| -> bool {
+        let fires = |first: UtcInstant| -> bool {
             (0..=repeats).any(|k| {
                 let offset = step.and_then(|step| step.checked_mul(k)).unwrap_or(0);
-                TimeDelta::try_seconds(offset)
-                    .and_then(|delta| first.checked_add_signed(delta))
+                davhaven_domain::time::try_seconds(offset)
+                    .and_then(|delta| first.checked_add(delta))
                     .is_some_and(|at| range.contains(at))
             })
         };
@@ -246,15 +249,15 @@ impl<'a> Matcher<'a> {
                     ))
                 );
                 let length = Length::from_duration(duration);
-                let offset = length.total_seconds().and_then(TimeDelta::try_seconds);
+                let offset = length.total_seconds().and_then(davhaven_domain::time::try_seconds);
                 let Some(offset) = offset else {
                     return Ok(false);
                 };
-                let slack = TimeDelta::try_days(ALARM_SLACK_DAYS).unwrap_or_default();
-                let reach = offset.abs().checked_add(&slack).unwrap_or(slack);
+                let slack = davhaven_domain::time::try_days(ALARM_SLACK_DAYS).unwrap_or_default();
+                let reach = offset.abs().checked_add(slack).unwrap_or(slack);
                 let window = TimeRange::new(
-                    range.start.map(|at| at.checked_sub_signed(reach).unwrap_or(at)),
-                    range.end.map(|at| at.checked_add_signed(reach).unwrap_or(at)),
+                    range.start.map(|at| at.checked_sub(reach).unwrap_or(at)),
+                    range.end.map(|at| at.checked_add(reach).unwrap_or(at)),
                 );
                 let mut engine = Engine::new(&self.zones, self.limits, self.budget).without_instance_limit();
                 let mut hit = false;
@@ -263,7 +266,7 @@ impl<'a> Matcher<'a> {
                         return Ok(Flow::Continue);
                     }
                     let base = if related_end { occurrence.end } else { occurrence.start };
-                    if base.checked_add_signed(offset).is_some_and(fires) {
+                    if base.checked_add(offset).is_some_and(fires) {
                         hit = true;
                         return Ok(Flow::Stop);
                     }
@@ -278,9 +281,9 @@ impl<'a> Matcher<'a> {
 
 /// RFC 4791 section 9.9 for to-dos without any `DTSTART` or `DUE`.
 fn todo_matches(todo: &TodoTimes, range: &TimeRange) -> bool {
-    let starts_by = |at: DateTime<Utc>| range.start.is_none_or(|start| start <= at);
-    let ends_after = |at: DateTime<Utc>| range.end.is_none_or(|end| end > at);
-    let ends_at_or_after = |at: DateTime<Utc>| range.end.is_none_or(|end| end >= at);
+    let starts_by = |at: UtcInstant| range.start.is_none_or(|start| start <= at);
+    let ends_after = |at: UtcInstant| range.end.is_none_or(|end| end > at);
+    let ends_at_or_after = |at: UtcInstant| range.end.is_none_or(|end| end >= at);
     match (todo.completed, todo.created) {
         (Some(completed), Some(created)) => {
             (starts_by(created) || starts_by(completed)) && (ends_at_or_after(created) || ends_at_or_after(completed))

@@ -1,7 +1,7 @@
 //! The tenant row, as a tenant transaction sees it.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{DomainName, Tenant, TenantId, TenantSettings, TenantSlug, TenantStatus};
 use davhaven_ports::{StoreError, TenantRepo};
 use uuid::Uuid;
@@ -18,8 +18,10 @@ pub(super) struct TenantRow {
     login_domain: Option<String>,
     status: String,
     settings: serde_json::Value,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 

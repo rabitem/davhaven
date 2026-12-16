@@ -24,7 +24,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use davhaven_domain::time::{SignedDuration as Elapsed, UtcInstant};
 use davhaven_domain::{RequestContext, TokenId};
 use davhaven_ports::{IdempotencyClaim, IdempotencyRecord, IdempotencyStatus, LeasedClaim, StoreError, TxMode};
 use serde::{Deserialize, Serialize};
@@ -146,7 +146,7 @@ fn found(record: &IdempotencyRecord, key: &IdempotencyKey, fingerprint: &str) ->
 /// A claim: what the key says and, for a fresh key, the end of the lease it took when the store fences claims.
 struct Claimed {
     found: Option<Found>,
-    lease_until: Option<DateTime<Utc>>,
+    lease_until: Option<UtcInstant>,
 }
 
 impl IdempotencyServiceImpl {
@@ -161,7 +161,7 @@ impl IdempotencyServiceImpl {
             status: IdempotencyStatus::InFlight,
             response_status: None,
             response: None,
-            expires_at: self.core.deps().clock.now() + ChronoDuration::hours(KEY_LIFETIME_HOURS),
+            expires_at: self.core.deps().clock.now() + Elapsed::from_hours(KEY_LIFETIME_HOURS),
         }
     }
 
@@ -203,7 +203,7 @@ impl IdempotencyServiceImpl {
         &self,
         ctx: &RequestContext,
         key: &IdempotencyKey,
-        lease_until: Option<DateTime<Utc>>,
+        lease_until: Option<UtcInstant>,
         ending: Ending,
     ) -> AppResult<()> {
         let token = token_of(ctx)?;

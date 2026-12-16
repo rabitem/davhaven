@@ -21,7 +21,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{Duration, SecondsFormat};
+use davhaven_domain::time::SignedDuration as Duration;
 use davhaven_ports::{
     Clock, HttpClient, PortError, PortErrorKind, PortLabel, RemoteCalendar, RemoteCalendarApi, RemoteChanges, observe,
 };
@@ -80,8 +80,8 @@ impl GoogleCalendars {
         Self {
             http,
             clock,
-            history: Duration::days(i64::from(history_days)),
-            future: Duration::days(i64::from(future_days)),
+            history: davhaven_domain::time::days(i64::from(history_days)),
+            future: davhaven_domain::time::days(i64::from(future_days)),
         }
     }
 }
@@ -191,10 +191,10 @@ impl RemoteCalendarApi for GoogleCalendars {
         observe(LABEL, "changes_since", async {
             let now = self.clock.now();
             let from = now
-                .checked_sub_signed(self.history)
+                .checked_sub(self.history)
                 .ok_or_else(|| PortError::internal("the window starts before the earliest time"))?;
             let until = now
-                .checked_add_signed(self.future)
+                .checked_add(self.future)
                 .ok_or_else(|| PortError::internal("the window ends after the latest time"))?;
             let mut events: Vec<Event> = Vec::new();
             let mut page: Option<String> = None;
@@ -210,8 +210,8 @@ impl RemoteCalendarApi for GoogleCalendars {
                         .append_pair("singleEvents", "false")
                         .append_pair("showDeleted", "false")
                         .append_pair("maxResults", &PAGE_SIZE.to_string())
-                        .append_pair("timeMin", &from.to_rfc3339_opts(SecondsFormat::Secs, true))
-                        .append_pair("timeMax", &until.to_rfc3339_opts(SecondsFormat::Secs, true))
+                        .append_pair("timeMin", &from.seconds_text())
+                        .append_pair("timeMax", &until.seconds_text())
                         .append_pair("fields", EVENT_FIELDS);
                     if let Some(page) = &page {
                         query.append_pair("pageToken", page);
@@ -237,7 +237,7 @@ impl RemoteCalendarApi for GoogleCalendars {
                     None => {
                         return Ok(RemoteChanges::snapshot(
                             convert(events, now),
-                            now.to_rfc3339_opts(SecondsFormat::Secs, true),
+                            now.seconds_text(),
                         ));
                     }
                 }
@@ -347,10 +347,10 @@ mod tests {
         assert_eq!(first.query_value("singleEvents").as_deref(), Some("false"));
         assert_eq!(first.query_value("showDeleted").as_deref(), Some("false"));
         assert_eq!(first.query_value("maxResults").as_deref(), Some("100"));
-        let from = chrono::DateTime::parse_from_rfc3339(&first.query_value("timeMin").unwrap()).unwrap();
-        let until = chrono::DateTime::parse_from_rfc3339(&first.query_value("timeMax").unwrap()).unwrap();
+        let from = davhaven_domain::time::UtcInstant::parse(&first.query_value("timeMin").unwrap()).unwrap();
+        let until = davhaven_domain::time::UtcInstant::parse(&first.query_value("timeMax").unwrap()).unwrap();
         assert_eq!(
-            (until - from).num_days(),
+            (until - from).as_hours() / 24,
             90 + 365,
             "the window of the configuration around the time of the clock"
         );

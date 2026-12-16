@@ -43,7 +43,7 @@ use davhaven_testkit::davhaven_wire::{
     CalendarView, CalendarWrite, PrincipalView, PrincipalWrite, TenantView, TenantWrite,
 };
 use davhaven_testkit::postgres::ClonedDatabase;
-use chrono::{DateTime, Utc};
+use davhaven_testkit::time::UtcInstant;
 use url::Url;
 use uuid::Uuid;
 
@@ -973,7 +973,7 @@ impl World {
     }
 
     /// The current time of the world's clock.
-    pub(crate) fn now(&self) -> DateTime<Utc> {
+    pub(crate) fn now(&self) -> UtcInstant {
         self.clock.now()
     }
 }

@@ -52,7 +52,7 @@ impl PrincipalTokenIssuer for OperatorCommand {
             principal: request.principal.clone(),
             label: request.label.clone(),
             scopes: request.scopes.iter().collect::<ScopeSet>(),
-            expires_at: Some(self.deps.clock.now() + chrono::Duration::days(i64::from(request.expires_in_days))),
+            expires_at: Some(self.deps.clock.now() + davhaven_testkit::time::days(i64::from(request.expires_in_days))),
         };
         // The function takes the standard output of the command as a `&mut dyn Write`, which a future that is `Send` cannot hold
         // across an await point: it runs on a thread of its own, as the command does in its own process.
@@ -760,8 +760,8 @@ async fn the_tokens_of_a_run_expire_after_the_run_and_not_after_a_month() {
     .await
     .unwrap();
     let latest = instance.app.deps().clock.now()
-        + chrono::Duration::days(i64::from(RUN_TOKEN_DAYS))
-        + chrono::Duration::minutes(1);
+        + davhaven_testkit::time::days(i64::from(RUN_TOKEN_DAYS))
+        + davhaven_testkit::time::SignedDuration::from_mins(1);
     let mut expiring = 0;
     for token in tokens
         .iter()
@@ -771,7 +771,7 @@ async fn the_tokens_of_a_run_expire_after_the_run_and_not_after_a_month() {
             continue;
         };
         expiring += 1;
-        let expires_at = expires_at.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
+        let expires_at = expires_at.parse::<davhaven_testkit::time::UtcInstant>().unwrap();
         assert!(
             expires_at <= latest,
             "{}: expires {expires_at}, later than {latest}",

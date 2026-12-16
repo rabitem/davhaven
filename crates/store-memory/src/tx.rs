@@ -17,8 +17,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use davhaven_domain::TenantId;
+use davhaven_domain::time::UtcInstant;
 use davhaven_ports::{
     AuditRepo, BindingRepo, CalendarRepo, ChangeRepo, Clock, CredentialLookup, CredentialRepo, ExternalAccountRepo,
     GrantRepo, IdGenerator, IdempotencyRepo, InboxRepo, MembershipRepo, NotificationRepo, OAuthStateRepo, ObjectRepo,
@@ -77,7 +77,7 @@ impl MemTx {
     }
 
     /// The current time, truncated to the microseconds the PostgreSQL adapter stores.
-    pub(crate) fn now(&self) -> DateTime<Utc> {
+    pub(crate) fn now(&self) -> UtcInstant {
         micros(self.clock.now())
     }
 
@@ -259,7 +259,7 @@ impl MemSystemTx {
     }
 
     /// The current time, truncated to microseconds.
-    pub(crate) fn now(&self) -> DateTime<Utc> {
+    pub(crate) fn now(&self) -> UtcInstant {
         micros(self.clock.now())
     }
 }
