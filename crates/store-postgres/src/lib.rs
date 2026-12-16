@@ -10,6 +10,7 @@ pub mod database;
 pub mod error;
 pub mod migrate;
 pub mod plugin;
+mod pool_metrics;
 mod repos;
 mod time;
 mod tx;
