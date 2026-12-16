@@ -43,7 +43,7 @@ jobs:
     permissions:
       contents: read
     container:
-      image: node:24-bookworm@sha256:9a870218441ce75f25e49dff2ab2a8eefd47004b77da810b4b51986adf4cffcc
+      image: node:24-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624
       # The hosted fallback has two CPUs; leave RAM for its PostgreSQL service and the runner.
       options: >-
         ${{ (github.event.pull_request.head.repo.fork || github.event.pull_request.user.login == 'dependabot[bot]' || github.actor == 'dependabot[bot]' || !vars.CI_RUNS_ON) && '--cpus 2 --memory 4g --memory-swap 4g' || '--cpus 4 --memory 6g --memory-swap 6g' }}
