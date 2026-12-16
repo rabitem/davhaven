@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use calcard::icalendar::{ICalendarEntry, ICalendarParameter};
-use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use davhaven_domain::IcalLimits;
+use davhaven_domain::time::{CivilDate, UtcInstant};
 
 use crate::calendar::{
     Kind, Moment, Node, Param, Prop, entry_for_moment, entry_from_line, entry_moment, moment_line, param_value,
@@ -42,12 +42,12 @@ pub(crate) fn override_index(root: &Node, zones: &Zones, rid: &Moment) -> Option
 }
 
 /// A moment of the same kind and zone as `like` at the given instant.
-pub(crate) fn moment_like(zones: &Zones, like: &Moment, instant: DateTime<Utc>) -> Moment {
+pub(crate) fn moment_like(zones: &Zones, like: &Moment, instant: UtcInstant) -> Moment {
     let local = zones.local_in_zone_of(like, instant);
     match like {
         Moment::Date(_) => Moment::Date(local.date()),
         Moment::Floating(_) => Moment::Floating(local),
-        Moment::Utc(_) => Moment::Utc(instant.naive_utc()),
+        Moment::Utc(_) => Moment::Utc(instant.civil()),
         Moment::Zoned { tzid, .. } => Moment::Zoned {
             local,
             tzid: tzid.clone(),
@@ -59,9 +59,9 @@ pub(crate) fn moment_like(zones: &Zones, like: &Moment, instant: DateTime<Utc>) 
 /// looked up in.
 #[derive(Debug, Default)]
 pub(crate) struct InstanceSet {
-    instants: HashSet<DateTime<Utc>>,
-    dates: HashSet<NaiveDate>,
-    all_day_dates: HashSet<NaiveDate>,
+    instants: HashSet<UtcInstant>,
+    dates: HashSet<CivilDate>,
+    all_day_dates: HashSet<CivilDate>,
 }
 
 impl InstanceSet {
@@ -101,11 +101,8 @@ pub(crate) fn instance_set(
 /// The window in which the search for the instance named by `rid` runs.
 pub(crate) fn instance_window(zones: &Zones, rid: &Moment) -> Option<TimeRange> {
     let at = zones.to_utc(rid)?;
-    let reach = TimeDelta::try_days(INSTANCE_WINDOW_DAYS).unwrap_or_default();
-    Some(TimeRange::new(
-        at.checked_sub_signed(reach),
-        at.checked_add_signed(reach),
-    ))
+    let reach = davhaven_domain::time::try_days(INSTANCE_WINDOW_DAYS).unwrap_or_default();
+    Some(TimeRange::new(at.checked_sub(reach), at.checked_add(reach)))
 }
 
 /// Whether the master generates an instance with this recurrence id.
@@ -172,7 +169,7 @@ pub(crate) fn override_from_master(
 }
 
 /// The recurrence id of an instance written the way the series writes its start.
-fn start_like_rid(zones: &Zones, master_start: &Moment, rid: &Moment, instant: DateTime<Utc>) -> Moment {
+fn start_like_rid(zones: &Zones, master_start: &Moment, rid: &Moment, instant: UtcInstant) -> Moment {
     if master_start.is_date() {
         Moment::Date(rid.date())
     } else {
@@ -188,9 +185,10 @@ pub(crate) fn shifted_end(
     new_start: &Moment,
 ) -> Result<Moment, IcalError> {
     if let (Moment::Date(first), Moment::Date(last), Moment::Date(start)) = (old_start, old_end, new_start) {
-        let days = last.signed_duration_since(*first);
+        let days = last.duration_since(*first);
         let end = start
-            .checked_add_signed(days)
+            .checked_add(days)
+            .ok()
             .ok_or_else(|| invalid("a date is out of range"))?;
         return Ok(Moment::Date(end));
     }
@@ -200,7 +198,7 @@ pub(crate) fn shifted_end(
         return Err(invalid("a date is out of range"));
     };
     let end = start
-        .checked_add_signed(last.signed_duration_since(first))
+        .checked_add(last.duration_since(first))
         .ok_or_else(|| invalid("a date is out of range"))?;
     Ok(moment_like(zones, old_end, end))
 }

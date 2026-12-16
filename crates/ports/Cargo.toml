@@ -16,7 +16,7 @@ testing = ["dep:hmac", "dep:sha2"]
 davhaven-domain.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
-chrono.workspace = true
+jiff.workspace = true
 futures.workspace = true
 getrandom.workspace = true
 hmac = { workspace = true, optional = true }

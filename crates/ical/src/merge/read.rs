@@ -1,7 +1,7 @@
 //! Reading stored components as `EventData`.
 
 use calcard::icalendar::{ICalendarEntry, ICalendarValue};
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     AlarmAction, AlarmRelated, AlarmTrigger, CalendarUserAddress, Classification, EventAlarm, EventAttendee, EventData,
     EventDuration, EventOrganizer, EventStatus, EventTime, Recurrence, RecurrenceRule, Transparency, Uid,
@@ -188,7 +188,7 @@ fn alarms_of(node: &Node, zones: &Zones) -> Option<Vec<EventAlarm>> {
 pub fn override_ids(calendar: &ParsedCalendar) -> Result<Vec<EventTime>, IcalError> {
     let root = &calendar.root;
     let zones = Zones::for_tree(root, Zone::utc());
-    let mut found: Vec<(Option<DateTime<Utc>>, EventTime)> = root
+    let mut found: Vec<(Option<UtcInstant>, EventTime)> = root
         .children
         .iter()
         .filter(|node| node.component_kind().is_some())

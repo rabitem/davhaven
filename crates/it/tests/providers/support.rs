@@ -248,7 +248,8 @@ impl World {
 
     /// Moves the clock forward by `minutes`.
     pub(crate) fn pass(&self, minutes: i64) {
-        self.app.advance(chrono::Duration::minutes(minutes));
+        self.app
+            .advance(davhaven_testkit::time::SignedDuration::from_mins(minutes));
     }
 
     /// How many `external_account.sync_failed` events were delivered, by reason.

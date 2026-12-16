@@ -1,12 +1,12 @@
 //! The `Clock` port and the system clock.
 //!
-//! Time reaches the application only through [`Clock`] (`ENGINEERING_RULES` R9): `Utc::now`, `Local::now` and
+//! Time reaches the application only through [`Clock`] (`ENGINEERING_RULES` R9): `jiff::Timestamp::now`, `jiff::Zoned::now` and
 //! `SystemTime::now` are disallowed everywhere except in [`SystemClock`]. Tests use the `ManualClock` of the
 //! `testing` feature and move time explicitly.
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 
 /// The source of the current time.
 ///
@@ -14,11 +14,11 @@ use chrono::{DateTime, Utc};
 /// `updated_at`, change-log times) comes from here, never from a database default.
 pub trait Clock: Send + Sync {
     /// The current instant in UTC.
-    fn now(&self) -> DateTime<Utc>;
+    fn now(&self) -> UtcInstant;
 }
 
 impl<C: Clock + ?Sized> Clock for Arc<C> {
-    fn now(&self) -> DateTime<Utc> {
+    fn now(&self) -> UtcInstant {
         (**self).now()
     }
 }
@@ -32,8 +32,8 @@ impl Clock for SystemClock {
         clippy::disallowed_methods,
         reason = "this is the production clock behind the Clock port"
     )]
-    fn now(&self) -> DateTime<Utc> {
-        Utc::now()
+    fn now(&self) -> UtcInstant {
+        UtcInstant(jiff::Timestamp::now())
     }
 }
 

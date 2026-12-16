@@ -1,6 +1,5 @@
 //! Applying replies to the organizer's copy and recording the delivery status.
 
-use chrono::TimeDelta;
 use davhaven_domain::{CalendarUserAddress, EventTime, IcalLimits, ItipMethod, PartStat};
 
 use super::message::ItipMessage;
@@ -190,7 +189,7 @@ pub fn apply_reply_with(
 /// The `DTSTAMP` of a component of a reply as a UTC date-time (`20270210T080000Z`), when it has one in UTC.
 fn stamp_of(component: &Node) -> Option<String> {
     match component.first(&Prop::Dtstamp).and_then(entry_moment) {
-        Some(Moment::Utc(utc)) => Some(format!("{}Z", utc.format("%Y%m%dT%H%M%S"))),
+        Some(Moment::Utc(utc)) => Some(format!("{}Z", utc.strftime("%Y%m%dT%H%M%S"))),
         _ => None,
     }
 }
@@ -319,8 +318,8 @@ fn check_instances(root: &Node, zones: &Zones, limits: &IcalLimits, answers: &[A
             "the reply names an instance the event does not have",
         ));
     };
-    let reach = TimeDelta::try_days(2).unwrap_or_default();
-    let window = TimeRange::new(first.checked_sub_signed(reach), last.checked_add_signed(reach));
+    let reach = davhaven_domain::time::try_days(2).unwrap_or_default();
+    let window = TimeRange::new(first.checked_sub(reach), last.checked_add(reach));
     window.validate_bounded(limits).map_err(|error| match error {
         IcalError::Limit(LimitKind::TimeRange) => IcalError::invalid("the reply names instances too far apart"),
         other => other,

@@ -169,7 +169,7 @@ pub trait InboxRepo: Send {
 
 #[cfg(test)]
 mod tests {
-    use chrono::DateTime;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{ETag, NotificationKind};
     use uuid::Uuid;
 
@@ -193,8 +193,8 @@ mod tests {
             etag: ETag::from_bytes(name.as_bytes()),
             kind: NotificationKind::Invite,
             body_xml: "<invite/>".to_owned(),
-            created_at: DateTime::UNIX_EPOCH,
-            updated_at: DateTime::UNIX_EPOCH,
+            created_at: UtcInstant::UNIX_EPOCH,
+            updated_at: UtcInstant::UNIX_EPOCH,
             version: 1,
         }
     }
@@ -211,8 +211,8 @@ END:VCALENDAR
 "
             .to_owned(),
             quarantined,
-            created_at: DateTime::UNIX_EPOCH,
-            updated_at: DateTime::UNIX_EPOCH,
+            created_at: UtcInstant::UNIX_EPOCH,
+            updated_at: UtcInstant::UNIX_EPOCH,
             version: 1,
         }
     }

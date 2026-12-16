@@ -56,7 +56,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, TimeDelta, Utc};
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use davhaven_domain::{
     Actor, ApiToken, Channel, CredentialKind, CredentialRef, PrincipalId, PrincipalName, PrincipalStatus, Scope,
     ScopeSet, TenantId, TenantStatus, TokenKind,
@@ -167,7 +167,7 @@ fn swapped(answer: Result<bool, StoreError>) -> Result<bool, PortError> {
 #[derive(Debug, Default)]
 struct LastUsedState {
     /// When a credential was last recorded (pending or flushed), to debounce.
-    recent: HashMap<Uuid, DateTime<Utc>>,
+    recent: HashMap<Uuid, UtcInstant>,
     /// Uses waiting for the next flush, by tenant and credential.
     pending: HashMap<(TenantId, Uuid), CredentialUse>,
 }
@@ -186,14 +186,14 @@ pub struct LastUsed {
 impl LastUsed {
     fn new(interval: Duration, max_recent: usize) -> Self {
         Self {
-            interval: TimeDelta::from_std(interval).unwrap_or(TimeDelta::MAX),
+            interval: TimeDelta::try_from(interval).unwrap_or(TimeDelta::MAX),
             max_recent: max_recent.max(1),
             state: Mutex::new(LastUsedState::default()),
         }
     }
 
     /// Notes a successful use at `now`.
-    async fn note(&self, tenant: TenantId, credential: CredentialRef, now: DateTime<Utc>) {
+    async fn note(&self, tenant: TenantId, credential: CredentialRef, now: UtcInstant) {
         if !matches!(credential.kind, CredentialKind::AppPassword | CredentialKind::ApiToken) {
             return;
         }
@@ -201,7 +201,7 @@ impl LastUsed {
         if state
             .recent
             .get(&credential.id)
-            .is_some_and(|last| now.signed_duration_since(*last) < self.interval)
+            .is_some_and(|last| now.duration_since(*last) < self.interval)
         {
             return;
         }
@@ -209,9 +209,7 @@ impl LastUsed {
             // Entries that are due again carry no information; if that is not enough, the oldest go, to a size that
             // leaves room for the next uses. Forgetting one only costs a second write of its `last_used_at`.
             let interval = self.interval;
-            state
-                .recent
-                .retain(|_, last| now.signed_duration_since(*last) < interval);
+            state.recent.retain(|_, last| now.duration_since(*last) < interval);
             shrink_to(&mut state.recent, headroom_target(self.max_recent), |last| *last);
         }
         state.recent.insert(credential.id, now);
@@ -514,7 +512,7 @@ fn in_standing(found: &LookedUpCredential, subject: &Subject) -> Result<(), Reje
 }
 
 /// Why the state of the row refuses the credential at `now`, if it does: revoked or expired.
-fn refusal(found: &LookedUpCredential, now: DateTime<Utc>) -> Option<RejectReason> {
+fn refusal(found: &LookedUpCredential, now: UtcInstant) -> Option<RejectReason> {
     if found.record.revoked_at().is_some() {
         return Some(RejectReason::Revoked);
     }

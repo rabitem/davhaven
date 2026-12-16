@@ -4,8 +4,8 @@
 //! scheduling messages, webhook deliveries and domain events. Operators inspect dead items (failed permanently or
 //! out of attempts) and retry them. The payload is not exposed: it can reference mail recipients.
 
-use chrono::{DateTime, Utc};
 use davhaven_domain::OutboxId;
+use davhaven_domain::time::UtcInstant;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -37,14 +37,17 @@ pub struct OutboxItemView {
     /// How many times the item was claimed.
     pub attempts: u32,
     /// When the item is next due.
-    pub next_attempt_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub next_attempt_at: UtcInstant,
     /// The error of the last failed attempt, for operators.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
     /// When the item was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
     /// When the item was last changed.
-    pub updated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: UtcInstant,
 }
 
 #[cfg(test)]

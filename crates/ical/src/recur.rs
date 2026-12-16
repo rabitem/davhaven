@@ -1,10 +1,8 @@
 //! Recurrence rule evaluation on the wall clock.
 //!
-//! `calcard` implements the RFC 5545 expansion table, but only behind `ICalendar::expand_dates`, which also
-//! resolves time zones with quirks (an ambiguous or skipped local time silently becomes a floating one) and
-//! counts instances rather than steps. This module uses it for what it does best, generating the local dates
-//! of one rule from one start, and nothing else: every time zone decision, `EXDATE`, `RDATE` and override is
-//! handled by this crate. The generated values are naive wall-clock times; the caller maps them to instants.
+//! Use calcard-next to generate the civil dates of one rule. Keep zone resolution,
+//! exclusions, overrides and step limits in this crate so all recurrence paths
+//! apply the same policy.
 
 use calcard::common::IanaString;
 use calcard::common::timezone::Tz as CalendarTz;
@@ -15,7 +13,7 @@ use calcard::icalendar::{
     ICalendar, ICalendarComponent, ICalendarComponentType, ICalendarEntry, ICalendarFrequency, ICalendarProperty,
     ICalendarRecurrenceRule,
 };
-use chrono::{NaiveDate, NaiveDateTime, TimeDelta, TimeZone};
+use davhaven_domain::time::{CivilDate, CivilTime};
 
 use crate::calendar::{contain, partial_from_local};
 use crate::zones::Zone;
@@ -24,7 +22,7 @@ use crate::zones::Zone;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Generated {
     /// The occurrences in ascending order, without the start itself unless the rule produces it.
-    pub(crate) dates: Vec<NaiveDateTime>,
+    pub(crate) dates: Vec<CivilTime>,
     /// Whether more occurrences exist than `cap` allowed.
     pub(crate) truncated: bool,
 }
@@ -96,17 +94,17 @@ pub(crate) fn is_sub_hourly(rule: &ICalendarRecurrenceRule) -> bool {
 
 /// The latest wall-clock time the rule's own `UNTIL` allows, in the time zone of the start. A date-valued
 /// `UNTIL` includes the whole day.
-pub(crate) fn rule_until_local(rule: &ICalendarRecurrenceRule, zone: &Zone) -> Option<NaiveDateTime> {
+pub(crate) fn rule_until_local(rule: &ICalendarRecurrenceRule, zone: &Zone) -> Option<CivilTime> {
     let until = rule.until.as_ref()?;
     let parsed = until.to_date_time()?;
     if !until.has_time() {
-        return parsed.date_time.date().and_hms_opt(23, 59, 59);
+        return Some(parsed.date_time.date().at(23, 59, 59, 0));
     }
     match parsed.offset {
         Some(offset) => {
-            let shift = TimeDelta::try_seconds(i64::from(offset.local_minus_utc()))?;
-            let utc = parsed.date_time.checked_sub_signed(shift)?;
-            Some(zone.utc_to_local(utc.and_utc()))
+            let shift = davhaven_domain::time::try_seconds(i64::from(offset.seconds()))?;
+            let utc = parsed.date_time.checked_sub(shift).ok()?;
+            Some(zone.utc_to_local(davhaven_domain::time::UtcInstant::from_utc(utc)?))
         }
         None => Some(parsed.date_time),
     }
@@ -114,13 +112,13 @@ pub(crate) fn rule_until_local(rule: &ICalendarRecurrenceRule, zone: &Zone) -> O
 
 /// Checks a rule against the consistency rules of RFC 5545 (value ranges, `BYSETPOS` needs another `BY` part,
 /// `BYWEEKNO` only with `YEARLY`, ...).
-pub(crate) fn check_rule(rule: &ICalendarRecurrenceRule, start: NaiveDateTime) -> Result<(), RuleError> {
+pub(crate) fn check_rule(rule: &ICalendarRecurrenceRule, start: CivilTime) -> Result<(), RuleError> {
     let Some(parsed) = contain(|| RRule::from_floating_ical(rule))
         .ok_or_else(|| invalid("the recurrence rule cannot be evaluated"))?
     else {
         return Err(invalid("the UNTIL value of the recurrence rule is not a valid date"));
     };
-    let Some(floating_start) = CalendarTz::Floating.from_local_datetime(&start).single() else {
+    let Some(floating_start) = CalendarTz::Floating.from_local_datetime(start) else {
         return Err(invalid("the start of the recurrence is not a valid date"));
     };
     contain(|| parsed.validate(floating_start))
@@ -134,9 +132,9 @@ pub(crate) fn check_rule(rule: &ICalendarRecurrenceRule, start: NaiveDateTime) -
 /// [`rule_until_local`], because only the caller knows the time zone.
 pub(crate) fn rule_locals(
     rule: &ICalendarRecurrenceRule,
-    start: NaiveDateTime,
+    start: CivilTime,
     all_day: bool,
-    until: Option<NaiveDateTime>,
+    until: Option<CivilTime>,
     cap: usize,
 ) -> Result<Generated, RuleError> {
     if until.is_some_and(|bound| bound < start) || cap == 0 {
@@ -174,15 +172,17 @@ pub(crate) fn rule_locals(
         .events
         .into_iter()
         .take(cap)
-        .map(|event| event.start.naive_local())
+        .map(|event| event.start.datetime())
         .collect();
     Ok(Generated { dates, truncated })
 }
 
 /// The date `years` after `date`, clamped to the representable range.
-pub(crate) fn add_years(date: NaiveDate, years: u32) -> NaiveDate {
-    date.checked_add_months(chrono::Months::new(years.saturating_mul(12)))
-        .unwrap_or(NaiveDate::MAX)
+pub(crate) fn add_years(date: CivilDate, years: u32) -> CivilDate {
+    i32::try_from(years)
+        .ok()
+        .and_then(|n| date.checked_add(jiff::Span::new().try_years(n).ok()?).ok())
+        .unwrap_or(CivilDate::MAX)
 }
 
 #[cfg(test)]
@@ -192,11 +192,10 @@ mod tests {
     use super::*;
     use crate::zones::Zone;
 
-    fn local(year: i32, month: u32, day: u32, hour: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(year, month, day)
+    fn local(year: i32, month: u32, day: u32, hour: u32) -> CivilTime {
+        davhaven_domain::time::date(year, month, day)
             .unwrap()
-            .and_hms_opt(hour, 0, 0)
-            .unwrap()
+            .to_datetime(davhaven_domain::time::hms(hour, 0, 0).unwrap())
     }
 
     fn rule(freq: ICalendarFrequency) -> ICalendarRecurrenceRule {
@@ -343,7 +342,7 @@ mod tests {
 
     #[test]
     fn the_rule_until_is_converted_to_the_zone_of_the_start() {
-        let berlin = Zone::from_tz(chrono_tz::Europe::Berlin);
+        let berlin = Zone::from_name(davhaven_domain::TimeZoneName::parse("Europe/Berlin").unwrap());
         let mut daily = rule(ICalendarFrequency::Daily);
         // 2027-03-05T09:00:00Z is 10:00 in Berlin (CET).
         daily.until = Some(partial_from_local(local(2027, 3, 5, 9), true, true).unwrap());
@@ -354,7 +353,7 @@ mod tests {
         daily.until = Some(partial_from_local(local(2027, 3, 5, 0), false, false).unwrap());
         assert_eq!(
             rule_until_local(&daily, &berlin),
-            NaiveDate::from_ymd_opt(2027, 3, 5).unwrap().and_hms_opt(23, 59, 59)
+            Some(davhaven_domain::time::date(2027, 3, 5).unwrap().at(23, 59, 59, 0))
         );
         assert!(is_unbounded(&rule(ICalendarFrequency::Daily)));
         assert!(!is_unbounded(&daily));
@@ -364,8 +363,8 @@ mod tests {
 
     #[test]
     fn years_are_added_with_clamping() {
-        let start = NaiveDate::from_ymd_opt(2024, 2, 29).unwrap();
-        assert_eq!(add_years(start, 1), NaiveDate::from_ymd_opt(2025, 2, 28).unwrap());
-        assert_eq!(add_years(NaiveDate::MAX, 1), NaiveDate::MAX);
+        let start = davhaven_domain::time::date(2024, 2, 29).unwrap();
+        assert_eq!(add_years(start, 1), davhaven_domain::time::date(2025, 2, 28).unwrap());
+        assert_eq!(add_years(CivilDate::MAX, 1), CivilDate::MAX);
     }
 }

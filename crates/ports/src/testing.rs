@@ -10,8 +10,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
-use chrono::{DateTime, Duration, TimeZone, Utc};
 use davhaven_domain::CredentialKind;
+use davhaven_domain::time::{SignedDuration as Duration, UtcInstant};
 use hmac::{Hmac, KeyInit, Mac};
 use secrecy::{ExposeSecret, SecretString};
 use sha2::Sha256;
@@ -44,29 +44,26 @@ pub struct ManualClock {
     nanos: Arc<AtomicI64>,
 }
 
-fn to_nanos(time: DateTime<Utc>) -> i64 {
-    time.timestamp_nanos_opt()
-        .unwrap_or(if time.timestamp() < 0 { i64::MIN } else { i64::MAX })
+fn to_nanos(time: UtcInstant) -> i64 {
+    i64::try_from(time.0.as_nanosecond()).unwrap_or(if time.timestamp() < 0 { i64::MIN } else { i64::MAX })
 }
 
 impl ManualClock {
     /// A clock that starts at `start`.
-    pub fn new(start: DateTime<Utc>) -> Self {
+    pub fn new(start: UtcInstant) -> Self {
         Self {
             nanos: Arc::new(AtomicI64::new(to_nanos(start))),
         }
     }
 
     /// Sets the time (it may move backwards; tests of clock skew need that).
-    pub fn set(&self, time: DateTime<Utc>) {
+    pub fn set(&self, time: UtcInstant) {
         self.nanos.store(to_nanos(time), Ordering::SeqCst);
     }
 
     /// Moves the time forward by `by` (backwards for a negative duration). Saturates at the representable range.
     pub fn advance(&self, by: Duration) {
-        let delta = by
-            .num_nanoseconds()
-            .unwrap_or(if by < Duration::zero() { i64::MIN } else { i64::MAX });
+        let delta = i64::try_from(by.as_nanos()).unwrap_or(if by < Duration::ZERO { i64::MIN } else { i64::MAX });
         let applied = self.nanos.try_update(Ordering::SeqCst, Ordering::SeqCst, |nanos| {
             Some(nanos.saturating_add(delta))
         });
@@ -77,17 +74,14 @@ impl ManualClock {
 impl Default for ManualClock {
     /// Starts at 2027-01-01T00:00:00Z.
     fn default() -> Self {
-        let start = Utc
-            .with_ymd_and_hms(2027, 1, 1, 0, 0, 0)
-            .single()
-            .unwrap_or(DateTime::UNIX_EPOCH);
+        let start = UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap_or(UtcInstant::UNIX_EPOCH);
         Self::new(start)
     }
 }
 
 impl Clock for ManualClock {
-    fn now(&self) -> DateTime<Utc> {
-        DateTime::from_timestamp_nanos(self.nanos.load(Ordering::SeqCst))
+    fn now(&self) -> UtcInstant {
+        UtcInstant::UNIX_EPOCH + Duration::from_nanos(self.nanos.load(Ordering::SeqCst))
     }
 }
 
@@ -188,7 +182,7 @@ pub const FIXED_PROFILE_SIGNATURE: &[u8] = b"signed-by-the-test-double\n";
 pub struct FixedProfileSigner;
 
 impl ProfileSigner for FixedProfileSigner {
-    fn sign(&self, profile: &[u8], _signed_at: DateTime<Utc>) -> Result<Vec<u8>, PortError> {
+    fn sign(&self, profile: &[u8], _signed_at: UtcInstant) -> Result<Vec<u8>, PortError> {
         if profile.is_empty() {
             return Err(PortError::invalid("the profile is empty"));
         }
@@ -368,8 +362,8 @@ mod tests {
     use super::*;
     use crate::ids::IdGeneratorExt;
 
-    fn at(day: u32, hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 1, day, hour, 0, 0).unwrap()
+    fn at(day: u32, hour: u32) -> UtcInstant {
+        UtcInstant::from_fields(2027, 1, day, hour, 0, 0).unwrap()
     }
 
     #[test]
@@ -377,12 +371,15 @@ mod tests {
         let clock = ManualClock::new(at(1, 0));
         assert_eq!(clock.now(), at(1, 0));
         assert_eq!(clock.now(), at(1, 0), "reading does not advance");
-        clock.advance(Duration::hours(36));
+        clock.advance(Duration::from_hours(36));
         assert_eq!(clock.now(), at(2, 12));
-        clock.advance(Duration::milliseconds(1));
-        assert_eq!(clock.now(), at(2, 12) + Duration::milliseconds(1));
-        clock.advance(Duration::days(-2));
-        assert_eq!(clock.now(), at(2, 12) + Duration::milliseconds(1) - Duration::days(2));
+        clock.advance(Duration::from_millis(1));
+        assert_eq!(clock.now(), at(2, 12) + Duration::from_millis(1));
+        clock.advance(davhaven_domain::time::days(-2));
+        assert_eq!(
+            clock.now(),
+            at(2, 12) + Duration::from_millis(1) - davhaven_domain::time::days(2)
+        );
         clock.set(at(5, 5));
         assert_eq!(clock.now(), at(5, 5));
     }
@@ -393,8 +390,8 @@ mod tests {
         assert_eq!(clock.now(), at(1, 0));
         let handle = clock.clone();
         let shared: Arc<dyn Clock> = Arc::new(clock);
-        handle.advance(Duration::minutes(5));
-        assert_eq!(shared.now(), at(1, 0) + Duration::minutes(5));
+        handle.advance(Duration::from_mins(5));
+        assert_eq!(shared.now(), at(1, 0) + Duration::from_mins(5));
     }
 
     #[test]

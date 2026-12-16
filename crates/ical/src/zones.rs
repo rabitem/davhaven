@@ -19,12 +19,16 @@
 
 use std::cell::OnceCell;
 use std::collections::{BTreeSet, HashMap};
+use std::sync::LazyLock;
 
 use calcard::common::timezone::Tz as CalendarTz;
 use calcard::icalendar::{ICalendarFrequency, ICalendarProperty, ICalendarValue};
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Offset, TimeDelta, TimeZone, Utc};
-use chrono_tz::Tz;
 use davhaven_domain::TimeZoneName;
+use davhaven_domain::time::{CivilDate, CivilTime, UtcInstant};
+use jiff::{
+    Timestamp,
+    tz::{TimeZone as JiffZone, TimeZoneDatabase},
+};
 
 use crate::calendar::{Kind, Moment, Node, Param, Prop, entry_moment, entry_moments};
 use crate::error::{IcalError, LimitKind};
@@ -59,7 +63,7 @@ pub(crate) struct CustomZone {
 }
 
 /// The parts of an observance that matter: the first onset and the offsets before and after it.
-fn observance_parts(observance: &Node) -> Option<(NaiveDateTime, i32, i32)> {
+fn observance_parts(observance: &Node) -> Option<(CivilTime, i32, i32)> {
     let start = observance.first(&Prop::Dtstart).and_then(entry_moment)?.local();
     let from = offset_of(observance.first(&Prop::Tzoffsetfrom)?.values.first()?)?;
     let to = offset_of(observance.first(&Prop::Tzoffsetto)?.values.first()?)?;
@@ -92,7 +96,7 @@ impl CustomZone {
             let Some((start, from, to)) = observance_parts(observance) else {
                 return Ok(None);
             };
-            let mut onsets: BTreeSet<NaiveDateTime> = BTreeSet::new();
+            let mut onsets: BTreeSet<CivilTime> = BTreeSet::new();
             onsets.insert(start);
             if let Some(ICalendarValue::RecurrenceRule(rule)) =
                 observance.first(&Prop::Rrule).and_then(|entry| entry.values.first())
@@ -103,7 +107,7 @@ impl CustomZone {
                     transitions: Vec::new(),
                 });
                 let until = rule_until_local(rule, &from_zone).or_else(|| {
-                    NaiveDate::from_ymd_opt(OBSERVANCE_HORIZON_YEAR, 1, 1).and_then(|date| date.and_hms_opt(0, 0, 0))
+                    davhaven_domain::time::date(OBSERVANCE_HORIZON_YEAR, 1, 1).map(|date| date.at(0, 0, 0, 0))
                 });
                 let cap = MAX_ONSETS_PER_RULE.min(onsets_left);
                 if cap == 0 {
@@ -126,7 +130,8 @@ impl CustomZone {
                 onsets.extend(moments.iter().map(Moment::local));
             }
             for onset in onsets {
-                let Some(at) = onset.and_utc().timestamp().checked_sub(i64::from(from)) else {
+                let Some(at) = UtcInstant::from_utc(onset).and_then(|v| v.timestamp().checked_sub(i64::from(from)))
+                else {
                     return Ok(None);
                 };
                 transitions.push((at, to));
@@ -156,10 +161,10 @@ fn offset_of(value: &ICalendarValue) -> Option<i32> {
 }
 
 /// A time zone: the rules that map instants to local time.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) enum Zone {
     /// A zone of the bundled time zone database.
-    Iana(Tz),
+    Iana(TimeZoneName, Option<JiffZone>),
     /// A zone evaluated from a `VTIMEZONE` of the calendar object.
     Custom(CustomZone),
 }
@@ -167,30 +172,38 @@ pub(crate) enum Zone {
 impl Zone {
     /// Coordinated Universal Time.
     pub(crate) const fn utc() -> Self {
-        Self::Iana(Tz::UTC)
+        Self::Iana(TimeZoneName::utc(), Some(JiffZone::UTC))
     }
 
     /// A zone of the database.
-    pub(crate) const fn from_tz(zone: Tz) -> Self {
-        Self::Iana(zone)
+    pub(crate) fn from_name(name: TimeZoneName) -> Self {
+        Self::Iana(name, IANA_DB.get(name.as_str()).ok())
     }
 
     /// The offset east of UTC, in seconds, at an instant given in Unix seconds.
     pub(crate) fn offset_at(&self, utc: i64) -> i32 {
         match self {
-            Self::Iana(zone) => DateTime::from_timestamp(utc, 0).map_or(0, |instant| {
-                zone.offset_from_utc_datetime(&instant.naive_utc())
-                    .fix()
-                    .local_minus_utc()
-            }),
+            Self::Iana(_, rules) => match (rules, Timestamp::from_second(utc)) {
+                (Some(rules), Ok(instant)) => rules.to_offset(instant).seconds(),
+                _ => 0,
+            },
             Self::Custom(zone) => zone.offset_at(utc),
         }
     }
 
     /// The instant a wall-clock time denotes in this zone (first occurrence for repeated times, the offset
     /// before the jump for skipped times). `None` only for dates outside the representable range.
-    pub(crate) fn local_to_utc(&self, local: NaiveDateTime) -> Option<DateTime<Utc>> {
-        let naive_seconds = local.and_utc().timestamp();
+    pub(crate) fn local_to_utc(&self, local: CivilTime) -> Option<UtcInstant> {
+        if let Self::Iana(_, rules) = self {
+            return rules
+                .as_ref()?
+                .to_ambiguous_timestamp(local)
+                .compatible()
+                .ok()
+                .map(UtcInstant);
+        }
+        let wall = UtcInstant::from_utc(local)?;
+        let naive_seconds = wall.timestamp();
         let before = self.offset_at(naive_seconds.checked_sub(DAY)?);
         let after = self.offset_at(naive_seconds.checked_add(DAY)?);
         let mut best: Option<i64> = None;
@@ -204,21 +217,21 @@ impl Zone {
             Some(seconds) => seconds,
             None => naive_seconds.checked_sub(i64::from(before))?,
         };
-        DateTime::from_timestamp(seconds, 0)
+        UtcInstant::from_timestamp(seconds, wall.timestamp_subsec_nanos())
     }
 
     /// The wall-clock time of an instant in this zone.
-    pub(crate) fn utc_to_local(&self, instant: DateTime<Utc>) -> NaiveDateTime {
+    pub(crate) fn utc_to_local(&self, instant: UtcInstant) -> CivilTime {
         let offset = self.offset_at(instant.timestamp());
-        TimeDelta::try_seconds(i64::from(offset))
-            .and_then(|shift| instant.naive_utc().checked_add_signed(shift))
-            .unwrap_or_else(|| instant.naive_utc())
+        davhaven_domain::time::try_seconds(i64::from(offset))
+            .and_then(|shift| instant.civil().checked_add(shift).ok())
+            .unwrap_or_else(|| instant.civil())
     }
 
     /// The IANA name of the zone, if it is one.
-    pub(crate) fn iana(&self) -> Option<Tz> {
+    pub(crate) fn iana(&self) -> Option<TimeZoneName> {
         match self {
-            Self::Iana(zone) => Some(*zone),
+            Self::Iana(name, _) => Some(*name),
             Self::Custom(_) => None,
         }
     }
@@ -229,9 +242,9 @@ impl Zone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum RidKey {
     /// An all-day instance.
-    Date(NaiveDate),
+    Date(CivilDate),
     /// A timed instance.
-    Instant(DateTime<Utc>),
+    Instant(UtcInstant),
 }
 
 /// One `TZID` of an object: the definition that came with it (if any) and the zone it resolves to, computed on
@@ -321,9 +334,9 @@ impl Zones {
     }
 
     /// The instant of a moment: dates at midnight and floating values in the floating zone.
-    pub(crate) fn to_utc(&self, moment: &Moment) -> Option<DateTime<Utc>> {
+    pub(crate) fn to_utc(&self, moment: &Moment) -> Option<UtcInstant> {
         match moment {
-            Moment::Utc(utc) => Some(utc.and_utc()),
+            Moment::Utc(utc) => UtcInstant::from_utc(*utc),
             other => self.zone_of(other).local_to_utc(other.local()),
         }
     }
@@ -337,7 +350,7 @@ impl Zones {
     }
 
     /// The wall-clock time of an instant in the zone of `like`.
-    pub(crate) fn local_in_zone_of(&self, like: &Moment, instant: DateTime<Utc>) -> NaiveDateTime {
+    pub(crate) fn local_in_zone_of(&self, like: &Moment, instant: UtcInstant) -> CivilTime {
         self.zone_of(like).utc_to_local(instant)
     }
 
@@ -354,9 +367,7 @@ impl Zones {
 
     /// The IANA name of a `TZID`, if it resolves to a zone of the database.
     pub(crate) fn iana_name(&self, tzid: &str) -> Option<TimeZoneName> {
-        self.zone(tzid)
-            .and_then(Zone::iana)
-            .and_then(crate::calendar::zone_name)
+        self.zone(tzid).and_then(Zone::iana)
     }
 
     /// How many zones have been resolved so far (tests assert that unused definitions are never evaluated).
@@ -370,6 +381,9 @@ impl Zones {
 }
 
 static UTC_ZONE: Zone = Zone::utc();
+
+/// Shared bundled rules for event expansion and time-zone name lookup.
+pub(crate) static IANA_DB: LazyLock<TimeZoneDatabase> = LazyLock::new(TimeZoneDatabase::bundled);
 
 fn collect_tzids<'a>(node: &'a Node, definitions: &mut HashMap<String, &'a Node>, referenced: &mut BTreeSet<String>) {
     if node.kind == Kind::VTimezone {
@@ -390,7 +404,7 @@ fn collect_tzids<'a>(node: &'a Node, definitions: &mut HashMap<String, &'a Node>
 
 pub(crate) fn resolve_zone(tzid: &str, definition: Option<&Node>) -> Result<Option<Zone>, ZoneError> {
     if let Ok(Some(name)) = crate::tz::resolve_tzid(tzid) {
-        return Ok(Some(Zone::Iana(name.tz())));
+        return Ok(Some(Zone::from_name(name)));
     }
     let Some(definition) = definition else {
         return Ok(None);
@@ -405,12 +419,13 @@ pub(crate) fn resolve_zone(tzid: &str, definition: Option<&Node>) -> Result<Opti
         if name.eq_ignore_ascii_case("X-LIC-LOCATION") {
             let location = text.strip_prefix("SystemV/").unwrap_or(&text);
             if let Ok(Some(zone)) = crate::tz::resolve_tzid(location) {
-                return Ok(Some(Zone::Iana(zone.tz())));
+                return Ok(Some(Zone::from_name(zone)));
             }
         } else if name.eq_ignore_ascii_case("X-MICROSOFT-CDO-TZID")
             && let Some(CalendarTz::Tz(zone)) = CalendarTz::from_ms_cdo_zone_id(&text)
+            && let Ok(name) = TimeZoneName::parse(zone.name())
         {
-            return Ok(Some(Zone::Iana(zone)));
+            return Ok(Some(Zone::from_name(name)));
         }
     }
     CustomZone::from_vtimezone(definition).map(|zone| zone.map(Zone::Custom))
@@ -424,15 +439,20 @@ mod tests {
 
     use super::*;
 
-    fn local(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> NaiveDateTime {
-        NaiveDate::from_ymd_opt(year, month, day)
-            .unwrap()
-            .and_hms_opt(hour, minute, 0)
-            .unwrap()
+    fn named_zone(name: &str) -> Zone {
+        let zone = Zone::from_name(TimeZoneName::parse(name).unwrap());
+        assert!(matches!(zone, Zone::Iana(_, Some(_))), "{name}");
+        zone
     }
 
-    fn utc(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> DateTime<Utc> {
-        local(year, month, day, hour, minute).and_utc()
+    fn local(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> CivilTime {
+        davhaven_domain::time::date(year, month, day)
+            .unwrap()
+            .to_datetime(davhaven_domain::time::hms(hour, minute, 0).unwrap())
+    }
+
+    fn utc(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> UtcInstant {
+        UtcInstant::from_utc(local(year, month, day, hour, minute)).unwrap()
     }
 
     fn tree(text: &str) -> Node {
@@ -445,7 +465,7 @@ mod tests {
 
     #[test]
     fn repeated_local_times_use_the_first_occurrence() {
-        let berlin = Zone::from_tz(chrono_tz::Europe::Berlin);
+        let berlin = named_zone("Europe/Berlin");
         // The clocks go back at 03:00 CEST on 2027-10-31; 02:30 occurs twice.
         assert_eq!(
             berlin.local_to_utc(local(2027, 10, 31, 2, 30)),
@@ -459,7 +479,7 @@ mod tests {
 
     #[test]
     fn skipped_local_times_use_the_offset_before_the_jump() {
-        let berlin = Zone::from_tz(chrono_tz::Europe::Berlin);
+        let berlin = named_zone("Europe/Berlin");
         // The clocks jump from 02:00 to 03:00 on 2027-03-28; 02:30 does not occur and counts as CET.
         assert_eq!(
             berlin.local_to_utc(local(2027, 3, 28, 2, 30)),
@@ -476,19 +496,32 @@ mod tests {
     }
 
     #[test]
+    fn non_hour_gaps_and_folds_follow_rfc_5545() {
+        let lord_howe = named_zone("Australia/Lord_Howe");
+        assert_eq!(
+            lord_howe.local_to_utc(local(2027, 4, 4, 1, 45)),
+            Some(utc(2027, 4, 3, 14, 45))
+        );
+        assert_eq!(
+            lord_howe.local_to_utc(local(2027, 10, 3, 2, 15)),
+            Some(utc(2027, 10, 2, 15, 45))
+        );
+    }
+
+    #[test]
     fn ordinary_times_round_trip() {
         for zone in [
             Zone::utc(),
-            Zone::from_tz(chrono_tz::America::New_York),
-            Zone::from_tz(chrono_tz::Asia::Kolkata),
-            Zone::from_tz(chrono_tz::Australia::Lord_Howe),
+            named_zone("America/New_York"),
+            named_zone("Asia/Kolkata"),
+            named_zone("Australia/Lord_Howe"),
         ] {
             let instant = utc(2027, 6, 15, 12, 0);
             let wall = zone.utc_to_local(instant);
             assert_eq!(zone.local_to_utc(wall), Some(instant));
         }
         assert_eq!(
-            Zone::from_tz(chrono_tz::Asia::Kolkata).utc_to_local(utc(2027, 1, 1, 0, 0)),
+            named_zone("Asia/Kolkata").utc_to_local(utc(2027, 1, 1, 0, 0)),
             local(2027, 1, 1, 5, 30)
         );
     }
@@ -544,7 +577,7 @@ mod tests {
         let zones = Zones::for_tree(&root, Zone::utc());
         assert_eq!(
             zones.zone("Europe/Berlin").and_then(Zone::iana),
-            Some(chrono_tz::Europe::Berlin)
+            TimeZoneName::parse("Europe/Berlin").ok()
         );
         assert_eq!(
             zones.iana_name("Europe/Berlin").map(|name| name.to_string()).as_deref(),
@@ -565,18 +598,15 @@ mod tests {
             )
         };
         for (extra, expected) in [
-            ("X-LIC-LOCATION:Europe/Berlin\r\n", chrono_tz::Europe::Berlin),
-            (
-                "X-LIC-LOCATION:SystemV/America/New_York\r\n",
-                chrono_tz::America::New_York,
-            ),
-            ("X-MICROSOFT-CDO-TZID:20\r\n", chrono_tz::Asia::Tokyo),
+            ("X-LIC-LOCATION:Europe/Berlin\r\n", "Europe/Berlin"),
+            ("X-LIC-LOCATION:SystemV/America/New_York\r\n", "America/New_York"),
+            ("X-MICROSOFT-CDO-TZID:20\r\n", "Asia/Tokyo"),
         ] {
             let root = tree(&definition("Mozilla Zone", extra));
             let zones = Zones::for_tree(&root, Zone::utc());
             assert_eq!(
                 zones.zone("Mozilla Zone").and_then(Zone::iana),
-                Some(expected),
+                TimeZoneName::parse(expected).ok(),
                 "{extra}"
             );
         }
@@ -600,7 +630,7 @@ mod tests {
         let zones = Zones::for_tree(&root, Zone::utc());
         assert_eq!(
             zones.zone("W. Europe Standard Time").and_then(Zone::iana),
-            Some(chrono_tz::Europe::Berlin)
+            TimeZoneName::parse("Europe/Berlin").ok()
         );
     }
 
@@ -608,7 +638,7 @@ mod tests {
     fn unknown_zones_fall_back_to_the_floating_zone() {
         let text = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:x\r\nDTSTART;TZID=Nowhere/Atlantis:20270601T100000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         let root = tree(text);
-        let zones_for_tree = Zones::for_tree(&root, Zone::from_tz(chrono_tz::Europe::Berlin));
+        let zones_for_tree = Zones::for_tree(&root, named_zone("Europe/Berlin"));
         let event = root.children.first().unwrap();
         let start = entry_moment(event.first(&Prop::Dtstart).unwrap()).unwrap();
         assert!(zones_for_tree.zone("Nowhere/Atlantis").is_none());
@@ -685,11 +715,11 @@ mod tests {
 
     #[test]
     fn instance_keys_identify_dates_and_instants() {
-        let zones = Zones::new(Zone::from_tz(chrono_tz::Europe::Berlin));
-        let date = Moment::Date(NaiveDate::from_ymd_opt(2027, 3, 1).unwrap());
+        let zones = Zones::new(named_zone("Europe/Berlin"));
+        let date = Moment::Date(davhaven_domain::time::date(2027, 3, 1).unwrap());
         assert_eq!(
             zones.rid_key(&date),
-            Some(RidKey::Date(NaiveDate::from_ymd_opt(2027, 3, 1).unwrap()))
+            Some(RidKey::Date(davhaven_domain::time::date(2027, 3, 1).unwrap()))
         );
         let floating = Moment::Floating(local(2027, 3, 1, 10, 0));
         assert_eq!(zones.rid_key(&floating), Some(RidKey::Instant(utc(2027, 3, 1, 9, 0))));
@@ -699,10 +729,10 @@ mod tests {
 
     #[test]
     fn floating_values_and_dates_use_the_floating_zone() {
-        let zones = Zones::new(Zone::from_tz(chrono_tz::Asia::Kolkata));
+        let zones = Zones::new(named_zone("Asia/Kolkata"));
         let floating = Moment::Floating(local(2027, 1, 1, 12, 0));
         assert_eq!(zones.to_utc(&floating), Some(utc(2027, 1, 1, 6, 30)));
-        let date = Moment::Date(NaiveDate::from_ymd_opt(2027, 1, 1).unwrap());
+        let date = Moment::Date(davhaven_domain::time::date(2027, 1, 1).unwrap());
         assert_eq!(zones.to_utc(&date), Some(utc(2026, 12, 31, 18, 30)));
         let absolute = Moment::Utc(local(2027, 1, 1, 12, 0));
         assert_eq!(zones.to_utc(&absolute), Some(utc(2027, 1, 1, 12, 0)));

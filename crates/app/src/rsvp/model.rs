@@ -6,7 +6,7 @@
 //! the other attendees, never an e-mail address. Optional parts are always present and `null` when absent, so the
 //! templates can test them under strict undefined behavior.
 
-use chrono::{Duration, NaiveDate, NaiveDateTime, TimeZone};
+use davhaven_domain::time::{CivilDate, CivilTime};
 use davhaven_domain::{EventData, EventTime, PartStat, TimeZoneName};
 use serde_json::{Value, json};
 
@@ -39,29 +39,26 @@ fn cut(text: Option<&str>, max: usize) -> Option<String> {
     Some(shortened)
 }
 
-fn moment(local: NaiveDateTime, zone: Option<&str>) -> Value {
+fn moment(local: CivilTime, zone: Option<&str>) -> Value {
     json!({
-        "date": local.format("%Y-%m-%d").to_string(),
-        "time": local.format("%H:%M").to_string(),
+        "date": local.strftime("%Y-%m-%d").to_string(),
+        "time": local.strftime("%H:%M").to_string(),
         "zone": zone,
     })
 }
 
-fn day(date: NaiveDate) -> Value {
-    json!({ "date": date.format("%Y-%m-%d").to_string(), "time": null, "zone": null })
+fn day(date: CivilDate) -> Value {
+    json!({ "date": date.strftime("%Y-%m-%d").to_string(), "time": null, "zone": null })
 }
 
 /// The wall-clock time of a point of an event and the zone to name next to it: UTC instants are shown in `zone`,
 /// floating times as they are.
-fn wall_clock(time: &EventTime, zone: TimeZoneName) -> Option<(NaiveDateTime, Option<String>)> {
+fn wall_clock(time: &EventTime, zone: TimeZoneName) -> Option<(CivilTime, Option<String>)> {
     match time {
-        EventTime::Date(date) => date.and_hms_opt(0, 0, 0).map(|local| (local, None)),
+        EventTime::Date(date) => Some((date.at(0, 0, 0, 0), None)),
         EventTime::Floating(local) => Some((*local, None)),
         EventTime::Zoned { local, zone } => Some((*local, Some(zone.as_str().to_owned()))),
-        EventTime::Utc(instant) => Some((
-            instant.with_timezone(&zone.tz()).naive_local(),
-            Some(zone.as_str().to_owned()),
-        )),
+        EventTime::Utc(instant) => Some((zone.to_local(*instant)?, Some(zone.as_str().to_owned()))),
     }
 }
 
@@ -71,17 +68,17 @@ fn timed_end(event: &EventData, start: &EventTime, zone: TimeZoneName) -> Option
         let (local, name) = wall_clock(end, zone)?;
         return Some(moment(local, name.as_deref()));
     }
-    let by = Duration::try_seconds(event.duration.as_ref()?.seconds())?;
+    let by = davhaven_domain::time::try_seconds(event.duration.as_ref()?.seconds())?;
     match start {
         EventTime::Zoned { local, zone: own } => {
-            let begin = own.tz().from_local_datetime(local).earliest()?;
-            let finish = begin.checked_add_signed(by)?;
-            Some(moment(finish.naive_local(), Some(own.as_str())))
+            let begin = own.resolve_local(*local)?;
+            let finish = begin.checked_add(by)?;
+            Some(moment(own.to_local(finish)?, Some(own.as_str())))
         }
-        EventTime::Floating(local) => Some(moment(local.checked_add_signed(by)?, None)),
+        EventTime::Floating(local) => Some(moment(local.checked_add(by).ok()?, None)),
         EventTime::Utc(instant) => {
-            let finish = instant.checked_add_signed(by)?.with_timezone(&zone.tz());
-            Some(moment(finish.naive_local(), Some(zone.as_str())))
+            let finish = zone.to_local(instant.checked_add(by)?)?;
+            Some(moment(finish, Some(zone.as_str())))
         }
         EventTime::Date(_) => None,
     }
@@ -89,13 +86,17 @@ fn timed_end(event: &EventData, start: &EventTime, zone: TimeZoneName) -> Option
 
 /// The last day of an all-day event, inclusive, when it is later than the first one (`DTEND` of an all-day event is
 /// exclusive in iCalendar; the templates take the last day itself).
-fn all_day_end(event: &EventData, first: NaiveDate) -> Option<Value> {
+fn all_day_end(event: &EventData, first: CivilDate) -> Option<Value> {
     let last = match (&event.end, &event.duration) {
-        (Some(EventTime::Date(end)), _) => end.pred_opt()?,
+        (Some(EventTime::Date(end)), _) => end.yesterday().ok()?,
         (Some(other), _) => wall_clock(other, TimeZoneName::utc())?.0.date(),
         (None, Some(duration)) => {
             let days = duration.seconds().checked_div(86_400)?;
-            first.checked_add_signed(Duration::try_days(days)?)?.pred_opt()?
+            first
+                .checked_add(davhaven_domain::time::try_days(days)?)
+                .ok()?
+                .yesterday()
+                .ok()?
         }
         (None, None) => first,
     };
@@ -165,6 +166,7 @@ impl Invitation<'_> {
 
 #[cfg(test)]
 mod tests {
+
     use davhaven_domain::EventDuration;
 
     use super::*;
@@ -184,7 +186,7 @@ mod tests {
     }
 
     fn utc(hour: u32) -> EventTime {
-        EventTime::Utc(chrono::Utc.with_ymd_and_hms(2027, 1, 12, hour, 0, 0).unwrap())
+        EventTime::Utc(davhaven_domain::time::UtcInstant::from_fields(2027, 1, 12, hour, 0, 0).unwrap())
     }
 
     #[test]
@@ -215,9 +217,9 @@ mod tests {
             event_model(&timed, berlin()).unwrap()["end"],
             json!({"date": "2027-01-12", "time": "11:30", "zone": "Europe/Berlin"})
         );
-        let first = NaiveDate::from_ymd_opt(2027, 1, 12).unwrap();
+        let first = davhaven_domain::time::date(2027, 1, 12).unwrap();
         let mut days = event(EventTime::Date(first));
-        days.end = Some(EventTime::Date(NaiveDate::from_ymd_opt(2027, 1, 15).unwrap()));
+        days.end = Some(EventTime::Date(davhaven_domain::time::date(2027, 1, 15).unwrap()));
         let model = event_model(&days, berlin()).unwrap();
         assert_eq!(model["all_day"], true);
         assert_eq!(
@@ -232,10 +234,9 @@ mod tests {
     #[test]
     fn floating_and_zoned_times_keep_their_wall_clock_and_a_duration_is_exact_across_a_clock_change() {
         let local = |day: u32, hour: u32, minute: u32| {
-            NaiveDate::from_ymd_opt(2027, 3, day)
+            davhaven_domain::time::date(2027, 3, day)
                 .unwrap()
-                .and_hms_opt(hour, minute, 0)
-                .unwrap()
+                .to_datetime(davhaven_domain::time::hms(hour, minute, 0).unwrap())
         };
         let mut floating = event(EventTime::Floating(local(12, 9, 0)));
         floating.duration = Some(EventDuration::parse("PT45M").unwrap());
@@ -269,7 +270,7 @@ mod tests {
 
     #[test]
     fn an_all_day_event_with_a_duration_or_a_timed_end_names_its_last_day() {
-        let first = NaiveDate::from_ymd_opt(2027, 1, 12).unwrap();
+        let first = davhaven_domain::time::date(2027, 1, 12).unwrap();
         let mut days = event(EventTime::Date(first));
         days.duration = Some(EventDuration::parse("P3D").unwrap());
         assert_eq!(
@@ -286,7 +287,7 @@ mod tests {
         );
         let mut timed_end = event(EventTime::Date(first));
         timed_end.end = Some(EventTime::Utc(
-            chrono::Utc.with_ymd_and_hms(2027, 1, 14, 12, 0, 0).unwrap(),
+            davhaven_domain::time::UtcInstant::from_fields(2027, 1, 14, 12, 0, 0).unwrap(),
         ));
         assert_eq!(
             event_model(&timed_end, berlin()).unwrap()["end"],

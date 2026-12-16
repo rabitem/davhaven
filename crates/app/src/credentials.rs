@@ -73,8 +73,8 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use davhaven_domain::audit::{CredentialAudit, RateLimitAudit, TokenAudit, TokenRevocationAudit};
+use davhaven_domain::time::{SignedDuration as Elapsed, UtcInstant};
 use davhaven_domain::{
     Actor, AdminOperation, ApiToken, AppPassword, AppPasswordText, AuditEvent, CalendarId, CalendarKind, Channel,
     CredentialId, CredentialKind, Decision, FeedMode, FeedToken, Operation, Principal, PrincipalId, PrincipalKind,
@@ -149,7 +149,7 @@ const MAX_TRIP_WINDOWS: usize = 10_000;
 /// The refusals of the budget of one token within one window.
 #[derive(Debug, Clone, Copy)]
 struct TripWindow {
-    since: DateTime<Utc>,
+    since: UtcInstant,
     refused: u32,
 }
 
@@ -172,18 +172,18 @@ struct TripLog {
 }
 
 impl TripLog {
-    async fn note(&self, token: TokenId, class: BudgetClass, now: DateTime<Utc>) -> TripsDue {
-        let window = ChronoDuration::seconds(TRIP_WINDOW_SECONDS);
+    async fn note(&self, token: TokenId, class: BudgetClass, now: UtcInstant) -> TripsDue {
+        let window = Elapsed::from_secs(TRIP_WINDOW_SECONDS);
         let mut windows = self.windows.lock().await;
         let key = (token, class);
         if windows.len() >= MAX_TRIP_WINDOWS && !windows.contains_key(&key) {
-            windows.retain(|_, open| now.signed_duration_since(open.since) < window);
+            windows.retain(|_, open| now.duration_since(open.since) < window);
             if windows.len() >= MAX_TRIP_WINDOWS {
                 windows.clear();
             }
         }
         match windows.get_mut(&key) {
-            Some(open) if now.signed_duration_since(open.since) < window => {
+            Some(open) if now.duration_since(open.since) < window => {
                 open.refused = open.refused.saturating_add(1);
                 TripsDue::default()
             }
@@ -243,7 +243,7 @@ pub(crate) struct KnownTenant {
     pub(crate) status: TenantStatus,
     /// The tenant setting `mcp_enabled`: whether principals of the tenant may use the MCP endpoint.
     pub(crate) mcp_enabled: bool,
-    at: DateTime<Utc>,
+    at: UtcInstant,
 }
 
 impl TenantDirectory {
@@ -257,7 +257,7 @@ impl TenantDirectory {
         {
             let entries = self.entries.lock().await;
             if let Some(known) = entries.get(&id)
-                && now.signed_duration_since(known.at) < ChronoDuration::seconds(TENANT_MEMORY_SECONDS)
+                && now.duration_since(known.at) < Elapsed::from_secs(TENANT_MEMORY_SECONDS)
             {
                 return Ok(Some(known.clone()));
             }
@@ -1125,7 +1125,7 @@ impl CredentialServiceImpl {
                 ));
             }
             Some(at) if needs_expiry => {
-                let longest = now + ChronoDuration::days(i64::from(deps.config.max_mcp_token_days));
+                let longest = now + davhaven_domain::time::days(i64::from(deps.config.max_mcp_token_days));
                 if at > longest {
                     return Err(field_error(
                         "/expires_at",
@@ -1677,8 +1677,8 @@ impl CredentialServiceImpl {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone as _;
     use davhaven_domain::ErrorKind;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
@@ -1686,8 +1686,8 @@ mod tests {
         TokenId::from_uuid(Uuid::from_u128(n))
     }
 
-    fn at(seconds: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap() + ChronoDuration::seconds(seconds)
+    fn at(seconds: i64) -> UtcInstant {
+        UtcInstant::from_fields(2027, 3, 1, 9, 0, 0).unwrap() + Elapsed::from_secs(seconds)
     }
 
     const OPENED: TripsDue = TripsDue {

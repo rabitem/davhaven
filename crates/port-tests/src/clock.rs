@@ -5,7 +5,6 @@
 
 use std::sync::Arc;
 
-use chrono::Datelike;
 use davhaven_ports::Clock;
 
 use crate::suite::{Checks, ContractReport, Suite};
@@ -47,7 +46,7 @@ where
     suite.record(checks);
 
     let mut checks = Checks::new("the time is a plausible calendar date");
-    let year = factory().now().year();
+    let year = factory().now().civil().year();
     checks.that((2020..=2200).contains(&year), "the year is between 2020 and 2200");
     suite.record(checks);
 
@@ -71,7 +70,7 @@ where
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use chrono::{DateTime, Utc};
+    use davhaven_domain::time::UtcInstant;
     use davhaven_ports::SystemClock;
     use davhaven_ports::testing::ManualClock;
 
@@ -88,9 +87,9 @@ mod tests {
     struct Backwards(AtomicI64);
 
     impl Clock for Backwards {
-        fn now(&self) -> DateTime<Utc> {
+        fn now(&self) -> UtcInstant {
             let seconds = self.0.fetch_sub(1, Ordering::SeqCst);
-            DateTime::from_timestamp(seconds, 0).unwrap_or(DateTime::UNIX_EPOCH)
+            UtcInstant::from_timestamp(seconds, 0).unwrap_or(UtcInstant::UNIX_EPOCH)
         }
     }
 
@@ -103,7 +102,7 @@ mod tests {
 
     #[test]
     fn a_clock_stuck_in_the_past_is_caught() {
-        let report = run(|| Arc::new(ManualClock::new(DateTime::UNIX_EPOCH)));
+        let report = run(|| Arc::new(ManualClock::new(UtcInstant::UNIX_EPOCH)));
         assert_eq!(
             report.failed_cases(),
             vec!["the time is a plausible calendar date"],

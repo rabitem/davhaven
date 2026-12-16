@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{ExternalAccountId, ExternalAccountStatus, PrincipalId, PrincipalStatus, TenantId, TenantStatus};
 use davhaven_ports::{ExternalAccountFilter, PageReq, TxMode, WorkReport, Worker};
 use futures::StreamExt as _;
@@ -34,7 +34,7 @@ pub const SYNC_TOTAL: &str = "davhaven_provider_sync_total";
 const PAGE: u32 = 200;
 
 /// An account that is due: where it is, since when it is due and the provider it is at (a label of the metrics).
-type Due = (TenantId, ExternalAccountId, DateTime<Utc>, String);
+type Due = (TenantId, ExternalAccountId, UtcInstant, String);
 
 /// The sync worker.
 #[derive(Debug, Clone)]
@@ -99,7 +99,7 @@ impl ProviderSyncWorker {
     /// principal who is not suspended. The accounts of a suspended principal stay as they are and are due again the moment the
     /// principal is active; listed, they would be the oldest due accounts for as long as they are suspended and take the places
     /// of the others in every pass.
-    async fn due_in(&self, tenant: TenantId, now: DateTime<Utc>, due: &mut Vec<Due>) -> AppResult<()> {
+    async fn due_in(&self, tenant: TenantId, now: UtcInstant, due: &mut Vec<Due>) -> AppResult<()> {
         let core = self.engine.core();
         let mut tx = core.deps().database.begin(tenant, TxMode::ReadOnly).await?;
         let mut request = PageReq::first(PAGE);
@@ -108,7 +108,7 @@ impl ProviderSyncWorker {
                 .external_accounts()
                 .list(&ExternalAccountFilter::default(), request)
                 .await?;
-            let mut candidates: Vec<(ExternalAccountId, PrincipalId, DateTime<Utc>, String)> = Vec::new();
+            let mut candidates: Vec<(ExternalAccountId, PrincipalId, UtcInstant, String)> = Vec::new();
             for account in page.items {
                 let Some(provider) = core.provider(&account.provider).filter(|provider| provider.enabled()) else {
                     continue;

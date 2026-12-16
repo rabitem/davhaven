@@ -14,10 +14,10 @@
 //!
 //! Failures are `Invalid` errors that name the field (`/end`, `/query`, ...) so the assistant can correct the call.
 
-use chrono::{DateTime, Duration, Utc};
 use davhaven_app::services::TimeRange;
 use davhaven_app::{AppError, SafeMessage};
 use davhaven_domain::CalendarUserAddress;
+use davhaven_domain::time::UtcInstant;
 use davhaven_wire::mcp::MAX_QUERY_CHARS;
 use rmcp::model::JsonObject;
 use serde::de::DeserializeOwned;
@@ -64,7 +64,7 @@ pub fn parse<T: DeserializeOwned>(arguments: Option<JsonObject>) -> Result<T, Ap
 /// # Errors
 ///
 /// `Invalid` naming `/end` when the end is not after the start or the range is longer than `max_days`.
-pub fn time_range(start: DateTime<Utc>, end: DateTime<Utc>, max_days: u32) -> Result<TimeRange, AppError> {
+pub fn time_range(start: UtcInstant, end: UtcInstant, max_days: u32) -> Result<TimeRange, AppError> {
     if end <= start {
         return Err(field_error(
             "/end",
@@ -72,7 +72,7 @@ pub fn time_range(start: DateTime<Utc>, end: DateTime<Utc>, max_days: u32) -> Re
             SafeMessage::from_static("The end of the range must be after its start."),
         ));
     }
-    if end - start > Duration::days(i64::from(max_days)) {
+    if end - start > davhaven_domain::time::days(i64::from(max_days)) {
         return Err(field_error(
             "/end",
             "range-too-long",
@@ -162,8 +162,8 @@ mod tests {
 
     use super::*;
 
-    fn at(text: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(text).unwrap().with_timezone(&Utc)
+    fn at(text: &str) -> UtcInstant {
+        UtcInstant::parse(text).unwrap()
     }
 
     fn object(value: &Value) -> Option<JsonObject> {

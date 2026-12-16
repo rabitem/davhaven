@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     ApiToken, AppPassword, CalendarId, CalendarUserAddress, CredentialId, CredentialKind, FeedMode, FeedToken,
     ObjectId, PartStat, PrincipalId, RsvpToken, Scope, ScopeSet, TenantId, TokenId, TokenKind,
@@ -29,10 +29,14 @@ pub(super) struct AppPasswordRow {
     prefix: String,
     hash: Vec<u8>,
     pepper_kid: String,
-    last_used_at: Option<DateTime<Utc>>,
-    revoked_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    last_used_at: Option<UtcInstant>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    revoked_at: Option<UtcInstant>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -67,13 +71,18 @@ pub(super) struct ApiTokenRow {
     prefix: String,
     hash: Vec<u8>,
     pepper_kid: String,
-    expires_at: Option<DateTime<Utc>>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    expires_at: Option<UtcInstant>,
     created_by: Option<Uuid>,
     allowed_origins: Vec<String>,
-    last_used_at: Option<DateTime<Utc>>,
-    revoked_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    last_used_at: Option<UtcInstant>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    revoked_at: Option<UtcInstant>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -126,9 +135,12 @@ pub(super) struct FeedTokenRow {
     prefix: String,
     hash: Vec<u8>,
     pepper_kid: String,
-    revoked_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    revoked_at: Option<UtcInstant>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -161,12 +173,17 @@ pub(super) struct RsvpTokenRow {
     prefix: String,
     hash: Vec<u8>,
     pepper_kid: String,
-    expires_at: DateTime<Utc>,
-    revoked_at: Option<DateTime<Utc>>,
-    last_used_at: Option<DateTime<Utc>>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    expires_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    revoked_at: Option<UtcInstant>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    last_used_at: Option<UtcInstant>,
     last_response: Option<String>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -203,12 +220,12 @@ async fn revoke_one(
     exists: &'static str,
     tenant: Uuid,
     id: Uuid,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> Result<(), StoreError> {
     let changed = sqlx::query(update)
         .bind(tenant)
         .bind(id)
-        .bind(now)
+        .bind(crate::time::PgInstant(now))
         .execute(&mut *conn)
         .await
         .db()?
@@ -231,12 +248,12 @@ async fn revoke_many(
     update: &'static str,
     tenant: Uuid,
     scope: Uuid,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> Result<u64, StoreError> {
     Ok(sqlx::query(update)
         .bind(tenant)
         .bind(scope)
-        .bind(now)
+        .bind(crate::time::PgInstant(now))
         .execute(&mut *conn)
         .await
         .db()?
@@ -276,9 +293,9 @@ impl CredentialRepo for PgTx {
                     .bind(&password.prefix)
                     .bind(&password.hash)
                     .bind(&password.pepper_kid)
-                    .bind(password.last_used_at.map(micros))
-                    .bind(password.revoked_at.map(micros))
-                    .bind(now)
+                    .bind(password.last_used_at.map(micros).map(crate::time::PgInstant))
+                    .bind(password.revoked_at.map(micros).map(crate::time::PgInstant))
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -368,12 +385,12 @@ impl CredentialRepo for PgTx {
                     .bind(&token.prefix)
                     .bind(&token.hash)
                     .bind(&token.pepper_kid)
-                    .bind(token.expires_at.map(micros))
+                    .bind(token.expires_at.map(micros).map(crate::time::PgInstant))
                     .bind(token.created_by.map(TokenId::as_uuid))
                     .bind(&token.allowed_origins)
-                    .bind(token.last_used_at.map(micros))
-                    .bind(token.revoked_at.map(micros))
-                    .bind(now)
+                    .bind(token.last_used_at.map(micros).map(crate::time::PgInstant))
+                    .bind(token.revoked_at.map(micros).map(crate::time::PgInstant))
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -491,8 +508,8 @@ impl CredentialRepo for PgTx {
                     .bind(&token.prefix)
                     .bind(&token.hash)
                     .bind(&token.pepper_kid)
-                    .bind(token.revoked_at.map(micros))
-                    .bind(now)
+                    .bind(token.revoked_at.map(micros).map(crate::time::PgInstant))
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -599,7 +616,7 @@ impl CredentialRepo for PgTx {
     async fn touch_last_used(&mut self, uses: &[CredentialUse]) -> Result<u64, StoreError> {
         observed!("credentials.touch_last_used", {
             // One entry per credential, the latest use.
-            let mut latest: BTreeMap<(CredentialKind, Uuid), DateTime<Utc>> = BTreeMap::new();
+            let mut latest: BTreeMap<(CredentialKind, Uuid), UtcInstant> = BTreeMap::new();
             for used in uses {
                 let at = micros(used.at);
                 latest
@@ -634,10 +651,10 @@ impl CredentialRepo for PgTx {
                              AND (t.last_used_at IS NULL OR t.last_used_at < u.used_at)",
                         ),
                     ] {
-                        let (ids, times): (Vec<Uuid>, Vec<DateTime<Utc>>) = latest
+                        let (ids, times): (Vec<Uuid>, Vec<crate::time::PgInstant>) = latest
                             .iter()
                             .filter(|((used_kind, _), _)| *used_kind == kind)
-                            .map(|((_, id), at)| (*id, *at))
+                            .map(|((_, id), at)| (*id, crate::time::PgInstant(*at)))
                             .unzip();
                         if ids.is_empty() {
                             continue;
@@ -751,11 +768,11 @@ impl RsvpRepo for PgTx {
                     .bind(&token.prefix)
                     .bind(&token.hash)
                     .bind(&token.pepper_kid)
-                    .bind(micros(token.expires_at))
-                    .bind(token.revoked_at.map(micros))
-                    .bind(token.last_used_at.map(micros))
+                    .bind(crate::time::PgInstant(micros(token.expires_at)))
+                    .bind(token.revoked_at.map(micros).map(crate::time::PgInstant))
+                    .bind(token.last_used_at.map(micros).map(crate::time::PgInstant))
                     .bind(token.last_response.map(PartStat::as_ical))
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -832,7 +849,7 @@ impl RsvpRepo for PgTx {
                     )
                     .bind(tenant)
                     .bind(id.as_uuid())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(response.map(PartStat::as_ical))
                     .execute(&mut *conn)
                     .await
@@ -909,7 +926,7 @@ impl RsvpRepo for PgTx {
                     )
                     .bind(tenant)
                     .bind(object.as_uuid())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(&address)
                     .execute(&mut *conn)
                     .await
@@ -933,7 +950,7 @@ impl RsvpRepo for PgTx {
                          WHERE tenant_id = $1 AND attendee_address = $3 AND revoked_at IS NULL",
                     )
                     .bind(tenant)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(&address)
                     .execute(&mut *conn)
                     .await

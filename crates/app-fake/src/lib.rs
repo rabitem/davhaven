@@ -49,9 +49,9 @@
 
 use std::sync::Arc;
 
-use chrono::DateTime;
 use davhaven_app::AppServices;
 use davhaven_app::services::AppClock;
+use davhaven_domain::time::UtcInstant;
 
 pub mod auth;
 pub mod calendars;
@@ -109,7 +109,7 @@ impl FakeApp {
                 let state = state.clone();
                 // The fake keeps its own deterministic clock; a test that wants another present replaces
                 // `services.clock` (it is a plain field).
-                move || state.try_now().unwrap_or(DateTime::UNIX_EPOCH)
+                move || state.try_now().unwrap_or(UtcInstant::UNIX_EPOCH)
             }),
         };
         Self { services, state }

@@ -8,7 +8,6 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use chrono::Duration;
 use davhaven_domain::{
     GrantAccess, GrantStatus, PrincipalKind, PrincipalName, PrincipalStatus, Scope, ScopeSet, TenantSettings, TokenKind,
 };
@@ -1021,7 +1020,7 @@ impl<'a> Provisioner<'a> {
                             // world gives it.
                             expires_at: credential
                                 .expires_in_days
-                                .map(|_| now + Duration::days(i64::from(RUN_TOKEN_DAYS))),
+                                .map(|_| now + davhaven_domain::time::days(i64::from(RUN_TOKEN_DAYS))),
                             allowed_origins: Vec::new(),
                         }),
                         WRITTEN,

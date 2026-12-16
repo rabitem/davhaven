@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{Calendar, CalendarId, ExternalKey, ObjectId, ObjectUri, PrincipalId, StoredObject, Uid};
 use davhaven_ports::{
     ChangeKind, Expected, IndexFilter, NewVersion, ObjectAttendee, ObjectHead, ObjectRepo, PageReq, StoreError,
@@ -117,7 +117,7 @@ fn write_object(
     calendar: CalendarId,
     version: NewVersion,
     expected: &Expected,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> Result<WriteResult, StoreError> {
     let calendar_row = data
         .calendars
@@ -153,7 +153,7 @@ fn delete_object(
     calendar: CalendarId,
     uri: &ObjectUri,
     expected: &Expected,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> Result<u64, StoreError> {
     data.live_calendar_check(calendar)?;
     let Some(existing) = data.object_at(calendar, uri).cloned() else {
@@ -203,7 +203,7 @@ fn move_object(
     uri: &ObjectUri,
     target: CalendarId,
     target_uri: &ObjectUri,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> Result<(u64, u64), StoreError> {
     data.live_calendar_check(source)?;
     let target_row = data

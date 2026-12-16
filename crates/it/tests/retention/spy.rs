@@ -9,12 +9,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use davhaven_testkit::davhaven_domain::{CalendarId, PrincipalId, TenantId};
 use davhaven_testkit::davhaven_ports::{
     AuditPurge, CredentialLookup, Database, Health, OutboxQueue, RetentionRepo, StoreError, SystemTenantRepo, SystemTx,
     Tx, TxMode,
 };
+use davhaven_testkit::time::UtcInstant;
 use tokio::sync::Mutex;
 
 /// A cleanup call and the cut-off it was given.
@@ -22,27 +22,27 @@ use tokio::sync::Mutex;
 pub(crate) enum Call {
     /// `purge_outbox`.
     Outbox {
-        done_before: DateTime<Utc>,
-        dead_before: DateTime<Utc>,
+        done_before: UtcInstant,
+        dead_before: UtcInstant,
     },
     /// `purge_deliveries`.
-    Deliveries(DateTime<Utc>),
+    Deliveries(UtcInstant),
     /// `prune_changes`.
-    Changes(DateTime<Utc>),
+    Changes(UtcInstant),
     /// `purge_audit_checked`.
-    Audit(DateTime<Utc>),
+    Audit(UtcInstant),
     /// `purge_inbox`.
-    Inbox(DateTime<Utc>),
+    Inbox(UtcInstant),
     /// `purge_idempotency` (it has no cut-off: keys carry their own expiry).
     Idempotency,
     /// `purge_oauth_states`.
-    OAuthStates(DateTime<Utc>),
+    OAuthStates(UtcInstant),
     /// `purge_rsvp_tokens`.
-    RsvpTokens(DateTime<Utc>),
+    RsvpTokens(UtcInstant),
     /// `due_principals`.
-    Principals(DateTime<Utc>),
+    Principals(UtcInstant),
     /// `due_calendars`.
-    Calendars(DateTime<Utc>),
+    Calendars(UtcInstant),
 }
 
 /// What the spy plays besides the wrapped store.
@@ -176,11 +176,7 @@ impl SystemTx for SpyTx {
 
 #[async_trait]
 impl RetentionRepo for SpyTx {
-    async fn purge_outbox(
-        &mut self,
-        done_before: DateTime<Utc>,
-        dead_before: DateTime<Utc>,
-    ) -> Result<u64, StoreError> {
+    async fn purge_outbox(&mut self, done_before: UtcInstant, dead_before: UtcInstant) -> Result<u64, StoreError> {
         record(
             &self.calls,
             Call::Outbox {
@@ -192,16 +188,16 @@ impl RetentionRepo for SpyTx {
         self.inner.retention().purge_outbox(done_before, dead_before).await
     }
 
-    async fn prune_changes(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn prune_changes(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         record(&self.calls, Call::Changes(before)).await;
         self.inner.retention().prune_changes(before).await
     }
 
-    async fn purge_audit(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_audit(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         self.inner.retention().purge_audit(before).await
     }
 
-    async fn purge_audit_checked(&mut self, before: DateTime<Utc>) -> Result<AuditPurge, StoreError> {
+    async fn purge_audit_checked(&mut self, before: UtcInstant) -> Result<AuditPurge, StoreError> {
         record(&self.calls, Call::Audit(before)).await;
         if !self.behaviour.audit_permitted.load(Ordering::SeqCst) {
             return Ok(AuditPurge::NotPermitted);
@@ -209,7 +205,7 @@ impl RetentionRepo for SpyTx {
         self.inner.retention().purge_audit_checked(before).await
     }
 
-    async fn oldest_audit_at(&mut self) -> Result<Option<DateTime<Utc>>, StoreError> {
+    async fn oldest_audit_at(&mut self) -> Result<Option<UtcInstant>, StoreError> {
         self.behaviour.oldest_audit_lookups.fetch_add(1, Ordering::SeqCst);
         if !self.behaviour.oldest_audit_supported.load(Ordering::SeqCst) {
             return Err(StoreError::Unsupported);
@@ -220,7 +216,7 @@ impl RetentionRepo for SpyTx {
         self.inner.retention().oldest_audit_at().await
     }
 
-    async fn purge_deliveries(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_deliveries(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         record(&self.calls, Call::Deliveries(before)).await;
         if !self.behaviour.deliveries_supported.load(Ordering::SeqCst) {
             return Err(StoreError::Unsupported);
@@ -228,7 +224,7 @@ impl RetentionRepo for SpyTx {
         self.inner.retention().purge_deliveries(before).await
     }
 
-    async fn purge_inbox(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_inbox(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         record(&self.calls, Call::Inbox(before)).await;
         if self.behaviour.endless_inbox.load(Ordering::SeqCst) {
             return Ok(1);
@@ -241,19 +237,19 @@ impl RetentionRepo for SpyTx {
         self.inner.retention().purge_idempotency().await
     }
 
-    async fn purge_oauth_states(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_oauth_states(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         record(&self.calls, Call::OAuthStates(before)).await;
         self.inner.retention().purge_oauth_states(before).await
     }
 
-    async fn purge_rsvp_tokens(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_rsvp_tokens(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         record(&self.calls, Call::RsvpTokens(before)).await;
         self.inner.retention().purge_rsvp_tokens(before).await
     }
 
     async fn due_principals(
         &mut self,
-        before: DateTime<Utc>,
+        before: UtcInstant,
         limit: u32,
     ) -> Result<Vec<(TenantId, PrincipalId)>, StoreError> {
         record(&self.calls, Call::Principals(before)).await;
@@ -262,7 +258,7 @@ impl RetentionRepo for SpyTx {
 
     async fn due_calendars(
         &mut self,
-        before: DateTime<Utc>,
+        before: UtcInstant,
         limit: u32,
     ) -> Result<Vec<(TenantId, CalendarId)>, StoreError> {
         record(&self.calls, Call::Calendars(before)).await;

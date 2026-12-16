@@ -101,7 +101,7 @@ async fn the_same_body_twice_changes_nothing_and_a_replace_clears_what_the_body_
     let events = world.events(&acme).await.len();
     let audits = world.audit(&acme).await.len();
 
-    world.clock.advance(chrono::Duration::hours(1));
+    world.clock.advance(davhaven_testkit::time::SignedDuration::from_hours(1));
     let again = world.principal_write(&acme, "anna", body).await.unwrap();
     assert_eq!(again, first, "the same body: same version, same timestamp");
     assert_eq!(world.events(&acme).await.len(), events, "no event for a no-op");

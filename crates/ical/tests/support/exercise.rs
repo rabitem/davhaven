@@ -1,7 +1,7 @@
 //! The body shared by the never-panic property test and the fuzz targets: push bytes through every entry point
 //! of the crate and check the invariants that hold for whatever is accepted.
 
-use chrono::{TimeZone, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarUserAddress, EventData, EventTime, IcalLimits, ItipMethod, PartStat, TimeZoneName, Uid};
 use davhaven_ical::busy::{BusyOptions, strip_to_busy};
 use davhaven_ical::contained_panics;
@@ -34,8 +34,8 @@ pub(crate) fn small_limits() -> IcalLimits {
 
 pub(crate) fn wide_range() -> TimeRange {
     TimeRange::new(
-        Some(Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()),
-        Some(Utc.with_ymd_and_hms(2028, 1, 1, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2026, 1, 1, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2028, 1, 1, 0, 0, 0).unwrap()),
     )
 }
 
@@ -184,7 +184,7 @@ fn scheduling(parsed: &ParsedCalendar, limits: &IcalLimits) {
         attendee: &attendee,
         partstat: PartStat::Tentative,
         sequence: 2,
-        dtstamp: Utc.with_ymd_and_hms(2027, 1, 2, 0, 0, 0).unwrap(),
+        dtstamp: UtcInstant::from_fields(2027, 1, 2, 0, 0, 0).unwrap(),
         comment: Some("Fine, with me;\nsee you"),
     })
     .expect("a reply can always be built");
@@ -203,7 +203,7 @@ fn scheduling(parsed: &ParsedCalendar, limits: &IcalLimits) {
             ..MessageSpec::new(
                 method,
                 attendee.clone(),
-                Utc.with_ymd_and_hms(2027, 1, 2, 0, 0, 0).unwrap(),
+                UtcInstant::from_fields(2027, 1, 2, 0, 0, 0).unwrap(),
             )
         };
         if let Ok(message) = build_message(parsed, &spec) {
@@ -231,7 +231,7 @@ fn stored(object: &ValidatedObject, limits: &IcalLimits) {
     let uid = object.uid.clone();
     let context = MergeContext {
         uid: &uid,
-        now: Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap(),
+        now: UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap(),
         default_zone: berlin,
         scope: EditScope::All,
         limits,
@@ -258,7 +258,7 @@ fn stored(object: &ValidatedObject, limits: &IcalLimits) {
         }
     }
     let mut instances: Vec<EventTime> = override_ids(&object.calendar).unwrap_or_default();
-    instances.push(EventTime::Utc(Utc.with_ymd_and_hms(2027, 3, 1, 10, 0, 0).unwrap()));
+    instances.push(EventTime::Utc(UtcInstant::from_fields(2027, 3, 1, 10, 0, 0).unwrap()));
     for rid in &instances {
         for scope in [EditScope::This, EditScope::ThisAndFuture, EditScope::All] {
             if let Ok(Some(remaining)) = remove_instances_with_limits(&object.calendar, rid, scope, limits) {

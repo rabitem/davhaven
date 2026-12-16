@@ -2,7 +2,7 @@
 //!
 //! Tenants are managed with system tokens (`system:tenants`) and addressed by their immutable slug.
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{DomainName, TenantId, TenantSettings, TenantSlug, TenantStatus};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -30,9 +30,11 @@ pub struct TenantView {
     #[schema(schema_with = crate::schema::tenant_settings)]
     pub settings: TenantSettings,
     /// When the tenant was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
     /// When the tenant was last changed.
-    pub updated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: UtcInstant,
     /// The optimistic concurrency counter; the `ETag` is derived from it.
     pub version: i64,
 }
@@ -80,8 +82,8 @@ mod tests {
             login_domain: Some(DomainName::parse("acme.example").unwrap()),
             status: TenantStatus::Active,
             settings: TenantSettings::default(),
-            created_at: DateTime::UNIX_EPOCH,
-            updated_at: DateTime::UNIX_EPOCH,
+            created_at: UtcInstant::UNIX_EPOCH,
+            updated_at: UtcInstant::UNIX_EPOCH,
             version: 1,
         };
         let json = serde_json::to_value(&view).unwrap();

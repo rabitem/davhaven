@@ -12,7 +12,7 @@ use davhaven_ical::itip::{
 };
 use davhaven_ical::serialize::serialize;
 use davhaven_ical::validate::parse_and_validate;
-use chrono::{TimeZone, Utc};
+use davhaven_domain::time::UtcInstant;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -45,7 +45,7 @@ fuzz_target!(|data: &[u8]| {
         let spec = MessageSpec {
             replying_attendee: Some(attendee.clone()),
             comment: Some("Fine with me".to_owned()),
-            ..MessageSpec::new(method, attendee.clone(), Utc.with_ymd_and_hms(2027, 1, 2, 0, 0, 0).unwrap())
+            ..MessageSpec::new(method, attendee.clone(), UtcInstant::from_fields(2027, 1, 2, 0, 0, 0).unwrap())
         };
         if let Ok(message) = build_message(&new.calendar, &spec) {
             let text = serialize(&message.calendar).expect("a built message serializes");

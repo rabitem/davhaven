@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use calcard::icalendar::ICalendarValue;
-use chrono::{DateTime, TimeDelta, Utc};
 use davhaven_domain::CalendarUserAddress;
+use davhaven_domain::time::UtcInstant;
 
 use super::{SERVER_OWNED, upper};
 use crate::calendar::{
@@ -70,7 +70,7 @@ fn time_equal(old_zones: &Zones, old: Option<&Moment>, new_zones: &Zones, new: O
 }
 
 /// The instant an instance ends: `DTEND`/`DUE`, `DTSTART` plus `DURATION`, or the default length.
-fn effective_end(node: &Node, zones: &Zones) -> Option<DateTime<Utc>> {
+fn effective_end(node: &Node, zones: &Zones) -> Option<UtcInstant> {
     let start = start_moment(node).ok().flatten()?;
     let begin = zones.to_utc(&start)?;
     let end_name = if node.kind == Kind::VTodo {
@@ -83,10 +83,10 @@ fn effective_end(node: &Node, zones: &Zones) -> Option<DateTime<Utc>> {
     }
     if let Some(duration) = node.first(&Prop::Duration).and_then(entry_duration) {
         let length = Length::from_duration(&duration);
-        return begin.checked_add_signed(TimeDelta::try_seconds(length.total_seconds()?)?);
+        return begin.checked_add(davhaven_domain::time::try_seconds(length.total_seconds()?)?);
     }
     if start.is_date() {
-        return begin.checked_add_signed(TimeDelta::try_days(1)?);
+        return begin.checked_add(davhaven_domain::time::try_days(1)?);
     }
     Some(begin)
 }

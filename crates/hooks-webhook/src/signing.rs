@@ -18,7 +18,7 @@ use base64::Engine as _;
 use base64::alphabet;
 use base64::engine::DecodePaddingMode;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD};
-use chrono::{DateTime, Duration, Utc};
+use davhaven_domain::time::{SignedDuration as Duration, UtcInstant};
 use hmac::{Hmac, KeyInit, Mac};
 use secrecy::{ExposeSecret, SecretSlice};
 use sha2::Sha256;
@@ -143,7 +143,7 @@ impl Verifier {
     pub fn new(keys: Vec<SigningKey>) -> Self {
         Self {
             keys,
-            tolerance: Duration::seconds(TOLERANCE_SECONDS),
+            tolerance: Duration::from_secs(TOLERANCE_SECONDS),
         }
     }
 
@@ -165,10 +165,10 @@ impl Verifier {
         timestamp: &str,
         signatures: &str,
         body: &[u8],
-        now: DateTime<Utc>,
+        now: UtcInstant,
     ) -> Result<(), VerifyError> {
         let sent = parse_timestamp(timestamp)?;
-        let skew = Duration::seconds(now.timestamp().saturating_sub(sent));
+        let skew = Duration::from_secs(now.timestamp().saturating_sub(sent));
         if skew > self.tolerance {
             return Err(VerifyError::TooOld);
         }

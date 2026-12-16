@@ -59,11 +59,11 @@ fn the_announcement_id_is_a_time_ordered_function_of_the_dead_record() {
 
 #[test]
 fn a_time_after_the_end_of_time_saturates() {
-    let now = DateTime::<Utc>::MAX_UTC - chrono::Duration::seconds(1);
-    assert_eq!(after_now(now, Duration::from_secs(10)), DateTime::<Utc>::MAX_UTC);
+    let now = UtcInstant::MAX - davhaven_domain::time::SignedDuration::from_secs(1);
+    assert_eq!(after_now(now, Duration::from_secs(10)), UtcInstant::MAX);
     assert_eq!(
-        after_now(DateTime::UNIX_EPOCH, Duration::from_secs(30)),
-        DateTime::UNIX_EPOCH + chrono::Duration::seconds(30)
+        after_now(UtcInstant::UNIX_EPOCH, Duration::from_secs(30)),
+        UtcInstant::UNIX_EPOCH + davhaven_domain::time::SignedDuration::from_secs(30)
     );
 }
 

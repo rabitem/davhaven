@@ -42,7 +42,7 @@ use core::fmt::Debug;
 use std::future::Future;
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, Utc};
+use davhaven_domain::time::{SignedDuration as Duration, UtcInstant};
 use davhaven_domain::{
     Actor, ApiToken, AppPassword, AppPasswordText, CalendarUserAddress, CredentialKind, CredentialRef, FeedMode,
     FeedToken, ObjectId, PrincipalId, PrincipalStatus, RequestId, RsvpToken, Scope, ScopeSet, TenantId, TenantStatus,
@@ -97,8 +97,8 @@ struct Seeded {
 const SCOPES: [Scope; 2] = [Scope::PrincipalsRead, Scope::CalendarsWrite];
 const ACME_LOGIN: &str = "mia@acme.example";
 
-fn epoch() -> DateTime<Utc> {
-    DateTime::UNIX_EPOCH
+fn epoch() -> UtcInstant {
+    UtcInstant::UNIX_EPOCH
 }
 
 fn nobody() -> TenantId {
@@ -215,7 +215,7 @@ fn rsvp_row(
     rig: &AuthRig,
     n: u128,
     object: ObjectId,
-    expires_at: DateTime<Utc>,
+    expires_at: UtcInstant,
     presented: &str,
 ) -> Result<RsvpToken, StoreError> {
     let (prefix, hash, pepper_kid) = hashed(rig, CredentialKind::RsvpToken, presented);
@@ -276,7 +276,7 @@ async fn seeded(rig: &AuthRig) -> Result<Seeded, StoreError> {
         &[Scope::EventsRead, Scope::McpRead],
         &principal_token.presented,
     );
-    mcp.expires_at = Some(now + Duration::days(30));
+    mcp.expires_at = Some(now + davhaven_domain::time::days(30));
     tx.credentials().create_api_token(mcp).await?;
     tx.credentials()
         .create_feed_token(feed_row(rig, 4, world.mia, &feed_token.presented))
@@ -286,7 +286,7 @@ async fn seeded(rig: &AuthRig) -> Result<Seeded, StoreError> {
             rig,
             5,
             written.object_id,
-            now + Duration::days(7),
+            now + davhaven_domain::time::days(7),
             &rsvp_token.presented,
         )?)
         .await?;
@@ -882,7 +882,7 @@ async fn expiry_follows_the_clock(kit: &Kit, checks: &mut Checks) {
     let presented = api_token_secret("expiring");
     let created = async {
         let mut row = token_row(&kit.rig, 20, TokenKind::Tenant, None, &SCOPES, &presented);
-        row.expires_at = Some(now + Duration::hours(1));
+        row.expires_at = Some(now + Duration::from_hours(1));
         let mut tx = kit.rig.database.begin(seeded.world.a, TxMode::ReadWrite).await?;
         tx.credentials().create_api_token(row).await?;
         tx.commit().await
@@ -894,7 +894,7 @@ async fn expiry_follows_the_clock(kit: &Kit, checks: &mut Checks) {
     let expiring = Minted { id: id(20), presented };
     kit.expect_accepted(checks, &bearer(&expiring), Channel::Api, None, "before the expiry")
         .await;
-    kit.rig.clock.advance(Duration::minutes(59));
+    kit.rig.clock.advance(Duration::from_mins(59));
     kit.expect_accepted(
         checks,
         &bearer(&expiring),
@@ -903,7 +903,7 @@ async fn expiry_follows_the_clock(kit: &Kit, checks: &mut Checks) {
         "a minute before the expiry",
     )
     .await;
-    kit.rig.clock.advance(Duration::minutes(1));
+    kit.rig.clock.advance(Duration::from_mins(1));
     kit.expect_rejected(
         checks,
         &bearer(&expiring),
@@ -922,7 +922,7 @@ async fn expiry_follows_the_clock(kit: &Kit, checks: &mut Checks) {
         "an RSVP link in its week",
     )
     .await;
-    kit.rig.clock.advance(Duration::days(7));
+    kit.rig.clock.advance(davhaven_domain::time::days(7));
     kit.expect_rejected(
         checks,
         &rsvp(&seeded.rsvp_token),
@@ -1171,7 +1171,7 @@ async fn uses_are_recorded(kit: &Kit, checks: &mut Checks) {
             "using the password",
         )
         .await;
-        kit.rig.clock.advance(Duration::seconds(5));
+        kit.rig.clock.advance(Duration::from_secs(5));
     }
     let used = |kit: &Kit| {
         let database = Arc::clone(&kit.rig.database);

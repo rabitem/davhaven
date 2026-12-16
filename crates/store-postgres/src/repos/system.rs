@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     ApiToken, AuditEvent, CalendarId, CredentialKind, DomainName, PrincipalId, PrincipalName, PrincipalStatus, Tenant,
     TenantId, TenantSlug, TenantStatus, TokenId, TokenKind,
@@ -116,7 +116,7 @@ impl SystemTenantRepo for PgSystemTx {
                     .bind(tenant.login_domain.as_ref().map(DomainName::as_str))
                     .bind(tenant.status.as_str())
                     .bind(settings)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -144,7 +144,7 @@ impl SystemTenantRepo for PgSystemTx {
                     .bind(tenant.login_domain.as_ref().map(DomainName::as_str))
                     .bind(tenant.status.as_str())
                     .bind(settings)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(expected_version)
                     .fetch_optional(&mut *conn)
                     .await
@@ -208,7 +208,7 @@ impl SystemTenantRepo for PgSystemTx {
                     .bind(record.action)
                     .bind(record.target)
                     .bind(record.details)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .execute(&mut *conn)
                     .await
                     .db()?;
@@ -472,12 +472,12 @@ impl CredentialLookup for PgSystemTx {
                     .bind(&token.prefix)
                     .bind(&token.hash)
                     .bind(&token.pepper_kid)
-                    .bind(token.expires_at.map(micros))
+                    .bind(token.expires_at.map(micros).map(crate::time::PgInstant))
                     .bind(token.created_by.map(TokenId::as_uuid))
                     .bind(&token.allowed_origins)
-                    .bind(token.last_used_at.map(micros))
-                    .bind(token.revoked_at.map(micros))
-                    .bind(now)
+                    .bind(token.last_used_at.map(micros).map(crate::time::PgInstant))
+                    .bind(token.revoked_at.map(micros).map(crate::time::PgInstant))
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -512,7 +512,7 @@ impl CredentialLookup for PgSystemTx {
                          WHERE id = $1 AND kind = 'system' AND revoked_at IS NULL",
                     )
                     .bind(id.as_uuid())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .execute(&mut *conn)
                     .await
                     .db()?
@@ -552,7 +552,7 @@ async fn unsettled(conn: &mut PgConnection, key: OutboxKey) -> StoreError {
 
 /// The values of a claim that fence a settle: the attempt number and the lease end the claim wrote. `None` for the
 /// unfenced settle, which only requires the record to be in flight.
-type Fence = Option<(i32, DateTime<Utc>)>;
+type Fence = Option<(i32, UtcInstant)>;
 
 /// The fence of a claim.
 fn fence_of(claim: &OutboxClaim) -> Result<Fence, StoreError> {
@@ -573,9 +573,9 @@ impl PgSystemTx {
                 )
                 .bind(key.tenant.as_uuid())
                 .bind(key.id.as_uuid())
-                .bind(now)
+                .bind(crate::time::PgInstant(now))
                 .bind(fence.map(|(attempt, _)| attempt))
-                .bind(fence.map(|(_, until)| until))
+                .bind(fence.map(|(_, until)| until).map(crate::time::PgInstant))
                 .execute(&mut *conn)
                 .await
                 .db()?
@@ -595,7 +595,7 @@ impl PgSystemTx {
     async fn settle_deferred(
         &mut self,
         key: OutboxKey,
-        until: DateTime<Utc>,
+        until: UtcInstant,
         note: &str,
         fence: Fence,
     ) -> Result<(), StoreError> {
@@ -612,11 +612,11 @@ impl PgSystemTx {
                 )
                 .bind(key.tenant.as_uuid())
                 .bind(key.id.as_uuid())
-                .bind(until)
+                .bind(crate::time::PgInstant(until))
                 .bind(&note)
-                .bind(now)
+                .bind(crate::time::PgInstant(now))
                 .bind(fence.map(|(attempt, _)| attempt))
-                .bind(fence.map(|(_, until)| until))
+                .bind(fence.map(|(_, until)| until).map(crate::time::PgInstant))
                 .execute(&mut *conn)
                 .await
                 .db()?
@@ -645,11 +645,11 @@ impl PgSystemTx {
                 )
                 .bind(key.tenant.as_uuid())
                 .bind(key.id.as_uuid())
-                .bind(now)
-                .bind(failure.retry_at.map(micros))
+                .bind(crate::time::PgInstant(now))
+                .bind(failure.retry_at.map(micros).map(crate::time::PgInstant))
                 .bind(&failure.error)
                 .bind(fence.map(|(attempt, _)| attempt))
-                .bind(fence.map(|(_, until)| until))
+                .bind(fence.map(|(_, until)| until).map(crate::time::PgInstant))
                 .execute(&mut *conn)
                 .await
                 .db()?
@@ -674,7 +674,10 @@ impl PgSystemTx {
             .iter()
             .map(|(_, fence)| fence.map(|(attempt, _)| attempt))
             .collect();
-        let untils: Vec<Option<DateTime<Utc>>> = held.iter().map(|(_, fence)| fence.map(|(_, until)| until)).collect();
+        let untils: Vec<Option<crate::time::PgInstant>> = held
+            .iter()
+            .map(|(_, fence)| fence.map(|(_, until)| crate::time::PgInstant(until)))
+            .collect();
         self.guarded(move |conn| {
             Box::pin(async move {
                 Ok(sqlx::query(
@@ -687,7 +690,7 @@ impl PgSystemTx {
                 )
                 .bind(&tenants)
                 .bind(&ids)
-                .bind(now)
+                .bind(crate::time::PgInstant(now))
                 .bind(&attempts)
                 .bind(&untils)
                 .execute(&mut *conn)
@@ -722,9 +725,9 @@ impl OutboxQueue for PgSystemTx {
                              RETURNING ",
                             outbox_columns!("o.")
                         ))
-                        .bind(now)
+                        .bind(crate::time::PgInstant(now))
                         .bind(take)
-                        .bind(until)
+                        .bind(crate::time::PgInstant(until))
                         .fetch_all(&mut *conn)
                         .await
                         .db()
@@ -762,7 +765,7 @@ impl OutboxQueue for PgSystemTx {
         })
     }
 
-    async fn defer_claimed(&mut self, claim: OutboxClaim, until: DateTime<Utc>, note: &str) -> Result<(), StoreError> {
+    async fn defer_claimed(&mut self, claim: OutboxClaim, until: UtcInstant, note: &str) -> Result<(), StoreError> {
         observed!("outbox.defer_claimed", {
             let fence = fence_of(&claim)?;
             self.settle_deferred(claim.key, until, note, fence).await
@@ -787,7 +790,7 @@ impl OutboxQueue for PgSystemTx {
 
     async fn stats(&mut self) -> Result<OutboxStats, StoreError> {
         observed!("outbox.stats", {
-            let rows = sqlx::query_as::<_, (String, i64, Option<DateTime<Utc>>)>(
+            let rows = sqlx::query_as::<_, (String, i64, Option<crate::time::PgInstant>)>(
                 "SELECT status, count(*), min(next_attempt_at) FROM outbox \
                  WHERE status IN ('pending', 'in_flight', 'dead') GROUP BY status",
             )
@@ -799,7 +802,7 @@ impl OutboxQueue for PgSystemTx {
                 match status.as_str() {
                     "pending" => {
                         stats.pending = to_u64(count)?;
-                        stats.oldest_pending_at = oldest;
+                        stats.oldest_pending_at = oldest.map(|value| value.0);
                     }
                     "in_flight" => stats.in_flight = to_u64(count)?,
                     "dead" => stats.dead = to_u64(count)?,
@@ -816,8 +819,8 @@ impl OutboxQueue for PgSystemTx {
 async fn delete_batch(
     conn: &mut PgConnection,
     sql: &'static str,
-    first: DateTime<Utc>,
-    second: Option<DateTime<Utc>>,
+    first: UtcInstant,
+    second: Option<UtcInstant>,
 ) -> Result<u64, StoreError> {
     delete_limited(conn, sql, first, second, PURGE_BATCH).await
 }
@@ -826,13 +829,13 @@ async fn delete_batch(
 async fn delete_limited(
     conn: &mut PgConnection,
     sql: &'static str,
-    first: DateTime<Utc>,
-    second: Option<DateTime<Utc>>,
+    first: UtcInstant,
+    second: Option<UtcInstant>,
     limit: i64,
 ) -> Result<u64, StoreError> {
-    let mut query = sqlx::query(sql).bind(first);
+    let mut query = sqlx::query(sql).bind(crate::time::PgInstant(first));
     if let Some(second) = second {
-        query = query.bind(second);
+        query = query.bind(crate::time::PgInstant(second));
     }
     Ok(query.bind(limit).execute(&mut *conn).await.db()?.rows_affected())
 }
@@ -866,7 +869,7 @@ fn group_expired(rows: Vec<(Uuid, Uuid, Uuid, String, bool)>) -> Vec<ExpiredInbo
 }
 
 /// Deletes one principal's expired inbox items and logs the deletions in the principal's inbox change log.
-async fn purge_inbox_of(conn: &mut PgConnection, group: &ExpiredInbox, now: DateTime<Utc>) -> Result<(), StoreError> {
+async fn purge_inbox_of(conn: &mut PgConnection, group: &ExpiredInbox, now: UtcInstant) -> Result<(), StoreError> {
     sqlx::query("DELETE FROM scheduling_inbox WHERE tenant_id = $1 AND id = ANY($2)")
         .bind(group.tenant)
         .bind(&group.ids)
@@ -898,7 +901,7 @@ async fn purge_inbox_of(conn: &mut PgConnection, group: &ExpiredInbox, now: Date
     .bind(group.tenant)
     .bind(group.principal)
     .bind(last - count)
-    .bind(now)
+    .bind(crate::time::PgInstant(now))
     .bind(&group.uris)
     .execute(&mut *conn)
     .await
@@ -919,7 +922,7 @@ impl PgSystemTx {
     /// granted to the runtime role (the audit log is append-only for a compromised server), so the answer in the
     /// supported setup is [`AuditPurge::NotPermitted`], which is a state of the deployment (the purge is a job
     /// outside the server), not an error.
-    async fn run_audit_purge(&mut self, before: DateTime<Utc>) -> Result<AuditPurge, StoreError> {
+    async fn run_audit_purge(&mut self, before: UtcInstant) -> Result<AuditPurge, StoreError> {
         let permitted = sqlx::query_scalar::<_, bool>(
             "SELECT has_function_privilege('davhaven_purge_audit(timestamptz, integer)', 'EXECUTE')",
         )
@@ -933,7 +936,7 @@ impl PgSystemTx {
             .guarded(move |conn| {
                 Box::pin(async move {
                     match sqlx::query_scalar::<_, i64>("SELECT davhaven_purge_audit($1, $2)")
-                        .bind(before)
+                        .bind(crate::time::PgInstant(before))
                         .bind(i32::try_from(PURGE_BATCH).unwrap_or(i32::MAX))
                         .fetch_one(&mut *conn)
                         .await
@@ -954,11 +957,7 @@ impl PgSystemTx {
 
 #[async_trait]
 impl RetentionRepo for PgSystemTx {
-    async fn purge_outbox(
-        &mut self,
-        done_before: DateTime<Utc>,
-        dead_before: DateTime<Utc>,
-    ) -> Result<u64, StoreError> {
+    async fn purge_outbox(&mut self, done_before: UtcInstant, dead_before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_outbox", {
             let (done, dead) = (micros(done_before), micros(dead_before));
             self.guarded(move |conn| {
@@ -979,7 +978,7 @@ impl RetentionRepo for PgSystemTx {
         })
     }
 
-    async fn prune_changes(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn prune_changes(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.prune_changes", {
             let before = micros(before);
             let pruned = self
@@ -1017,7 +1016,7 @@ impl RetentionRepo for PgSystemTx {
                                  AND x.principal_id = p.principal_id RETURNING 1) \
                              SELECT COALESCE(sum(n), 0)::bigint FROM agg",
                         )
-                        .bind(before)
+                        .bind(crate::time::PgInstant(before))
                         .bind(PURGE_BATCH)
                         .fetch_one(&mut *conn)
                         .await
@@ -1029,7 +1028,7 @@ impl RetentionRepo for PgSystemTx {
         })
     }
 
-    async fn purge_audit(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_audit(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_audit", {
             Ok(match self.run_audit_purge(micros(before)).await? {
                 AuditPurge::Purged(removed) => removed,
@@ -1038,26 +1037,27 @@ impl RetentionRepo for PgSystemTx {
         })
     }
 
-    async fn purge_audit_checked(&mut self, before: DateTime<Utc>) -> Result<AuditPurge, StoreError> {
+    async fn purge_audit_checked(&mut self, before: UtcInstant) -> Result<AuditPurge, StoreError> {
         observed!(
             "retention.purge_audit_checked",
             self.run_audit_purge(micros(before)).await
         )
     }
 
-    async fn oldest_audit_at(&mut self) -> Result<Option<DateTime<Utc>>, StoreError> {
+    async fn oldest_audit_at(&mut self) -> Result<Option<UtcInstant>, StoreError> {
         observed!("retention.oldest_audit_at", {
             // The first row of `audit_events_at_idx`: a scan of that index with a limit of one, which is what the planner chooses for
             // an ordered read of one row (the test of the plan turns sequential scans off). It crosses tenants, which
             // the policy `system_scope_select` of the table admits for a system transaction and for no other.
-            sqlx::query_scalar::<_, DateTime<Utc>>("SELECT at FROM audit_events ORDER BY at LIMIT 1")
+            sqlx::query_scalar::<_, crate::time::PgInstant>("SELECT at FROM audit_events ORDER BY at LIMIT 1")
                 .fetch_optional(&mut *self.conn)
                 .await
                 .db()
+                .map(|value| value.map(|t| t.0))
         })
     }
 
-    async fn purge_deliveries(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_deliveries(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_deliveries", {
             let before = micros(before);
             self.guarded(move |conn| {
@@ -1076,7 +1076,7 @@ impl RetentionRepo for PgSystemTx {
         })
     }
 
-    async fn purge_inbox(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_inbox(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_inbox", {
             let before = micros(before);
             let now = micros(self.clock.now());
@@ -1086,7 +1086,7 @@ impl RetentionRepo for PgSystemTx {
                         "SELECT tenant_id, principal_id, id, uri, quarantined FROM scheduling_inbox WHERE created_at < $1 \
                          ORDER BY created_at, id LIMIT $2",
                     )
-                    .bind(before)
+                    .bind(crate::time::PgInstant(before))
                     .bind(PURGE_BATCH)
                     .fetch_all(&mut *conn)
                     .await
@@ -1121,7 +1121,7 @@ impl RetentionRepo for PgSystemTx {
         })
     }
 
-    async fn purge_oauth_states(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_oauth_states(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_oauth_states", {
             let before = micros(before);
             self.guarded(move |conn| {
@@ -1140,7 +1140,7 @@ impl RetentionRepo for PgSystemTx {
         })
     }
 
-    async fn purge_rsvp_tokens(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_rsvp_tokens(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_rsvp_tokens", {
             let before = micros(before);
             self.guarded(move |conn| {
@@ -1178,7 +1178,7 @@ impl RetentionRepo for PgSystemTx {
 
     async fn due_principals(
         &mut self,
-        before: DateTime<Utc>,
+        before: UtcInstant,
         limit: u32,
     ) -> Result<Vec<(TenantId, PrincipalId)>, StoreError> {
         observed!("retention.due_principals", {
@@ -1186,7 +1186,7 @@ impl RetentionRepo for PgSystemTx {
                 "SELECT tenant_id, id FROM principals WHERE status = 'deleted' AND deleted_at < $1 \
                  ORDER BY deleted_at, id LIMIT $2",
             )
-            .bind(micros(before))
+            .bind(crate::time::PgInstant(micros(before)))
             .bind(i64::from(limit.min(MAX_PAGE_LIMIT)))
             .fetch_all(&mut *self.conn)
             .await
@@ -1200,14 +1200,14 @@ impl RetentionRepo for PgSystemTx {
 
     async fn due_calendars(
         &mut self,
-        before: DateTime<Utc>,
+        before: UtcInstant,
         limit: u32,
     ) -> Result<Vec<(TenantId, CalendarId)>, StoreError> {
         observed!("retention.due_calendars", {
             let rows = sqlx::query_as::<_, (Uuid, Uuid)>(
                 "SELECT tenant_id, id FROM calendars WHERE deleted_at < $1 ORDER BY deleted_at, id LIMIT $2",
             )
-            .bind(micros(before))
+            .bind(crate::time::PgInstant(micros(before)))
             .bind(i64::from(limit.min(MAX_PAGE_LIMIT)))
             .fetch_all(&mut *self.conn)
             .await
@@ -1222,7 +1222,7 @@ impl RetentionRepo for PgSystemTx {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeDelta;
+    use davhaven_domain::time::SignedDuration as TimeDelta;
 
     use super::*;
 
@@ -1277,8 +1277,8 @@ mod tests {
 
     #[test]
     fn leases_saturate_instead_of_overflowing() {
-        let now = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
-        assert_eq!(lease_end(now, Duration::from_secs(60)), now + TimeDelta::seconds(60));
-        assert_eq!(lease_end(now, Duration::MAX), DateTime::<Utc>::MAX_UTC);
+        let now = UtcInstant::from_timestamp(1_800_000_000, 0).unwrap();
+        assert_eq!(lease_end(now, Duration::from_secs(60)), now + TimeDelta::from_secs(60));
+        assert_eq!(lease_end(now, Duration::MAX), UtcInstant::MAX);
     }
 }

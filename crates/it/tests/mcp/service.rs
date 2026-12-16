@@ -65,7 +65,7 @@ fn principal_token(person: &Person, scopes: &[Scope]) -> ApiTokenCreate {
 /// The request for a principal token of `person` with `scopes` that expires in 30 days (MCP scopes need an expiry).
 fn mcp_token(world: &World, person: &Person, scopes: &[Scope]) -> ApiTokenCreate {
     ApiTokenCreate {
-        expires_at: Some(world.now() + chrono::Duration::days(30)),
+        expires_at: Some(world.now() + davhaven_testkit::time::days(30)),
         ..principal_token(person, scopes)
     }
 }
@@ -402,7 +402,7 @@ async fn the_minted_token_follows_the_rules_of_mcp_tokens() {
     );
 
     // A token never outlives the token that minted it: the expiry of the minter caps the one that was asked for.
-    let until = world.now() + chrono::Duration::days(1);
+    let until = world.now() + davhaven_testkit::time::days(1);
     let short_lived = world
         .admin_until(&org, &[Scope::CredentialsWrite, Scope::EventsRead], Some(until))
         .await;
@@ -413,7 +413,10 @@ async fn the_minted_token_follows_the_rules_of_mcp_tokens() {
         .await
         .unwrap();
     assert_eq!(
-        capped.token.expires_at.map(|at| at.timestamp_micros()),
+        capped
+            .token
+            .expires_at
+            .map(davhaven_testkit::time::UtcInstant::timestamp_micros),
         Some(until.timestamp_micros()),
         "the 30 days that were asked for are cut to the day the minter has left"
     );

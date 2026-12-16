@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{ApiToken, PrincipalId, PrincipalName, Scope, TenantId, TokenId, TokenKind};
 use davhaven_ports::store::{ApiTokenFilter, MAX_PAGE_LIMIT};
 use davhaven_ports::{PageReq, StoreError, StorePage, Tx, TxMode};
@@ -61,7 +61,7 @@ impl ExistingToken {
 }
 
 /// Whether `token` can authenticate at `now`: neither revoked nor expired.
-fn is_valid_at(token: &ApiToken, now: DateTime<Utc>) -> bool {
+fn is_valid_at(token: &ApiToken, now: UtcInstant) -> bool {
     token.revoked_at.is_none() && token.expires_at.is_none_or(|expires| expires > now)
 }
 
@@ -204,12 +204,12 @@ pub async fn has_token(
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone as _;
     use davhaven_domain::ScopeSet;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
-    fn view(scopes: &[Scope], expires_at: Option<DateTime<Utc>>) -> ApiTokenView {
+    fn view(scopes: &[Scope], expires_at: Option<UtcInstant>) -> ApiTokenView {
         ApiTokenView {
             id: TokenId::from_uuid(uuid::Uuid::from_u128(1)),
             kind: TokenKind::Principal,
@@ -223,11 +223,11 @@ mod tests {
             created_by: None,
             last_used_at: None,
             revoked_at: None,
-            created_at: DateTime::UNIX_EPOCH,
+            created_at: UtcInstant::UNIX_EPOCH,
         }
     }
 
-    fn wanted(scopes: &[Scope], expires_at: Option<DateTime<Utc>>) -> ApiTokenCreate {
+    fn wanted(scopes: &[Scope], expires_at: Option<UtcInstant>) -> ApiTokenCreate {
         ApiTokenCreate {
             kind: TokenKind::Principal,
             principal: Some(PrincipalName::parse("robot").unwrap()),
@@ -240,10 +240,10 @@ mod tests {
 
     #[test]
     fn an_existing_token_is_compared_with_what_was_asked_for() {
-        let at = Utc.with_ymd_and_hms(2027, 3, 1, 0, 0, 0).unwrap();
+        let at = UtcInstant::from_fields(2027, 3, 1, 0, 0, 0).unwrap();
         let same = ExistingToken::of(
             view(&[Scope::McpRead, Scope::McpWrite], Some(at)),
-            &wanted(&[Scope::McpRead], Some(at + chrono::TimeDelta::days(1))),
+            &wanted(&[Scope::McpRead], Some(at + davhaven_domain::time::days(1))),
         );
         assert!(
             same.missing_scopes.is_empty(),
@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_token_is_valid_until_it_is_revoked_or_expires() {
-        let now = Utc.with_ymd_and_hms(2027, 3, 1, 12, 0, 0).unwrap();
+        let now = UtcInstant::from_fields(2027, 3, 1, 12, 0, 0).unwrap();
         let mut token = ApiToken {
             id: TokenId::from_uuid(uuid::Uuid::from_u128(1)),
             tenant_id: Some(TenantId::from_uuid(uuid::Uuid::from_u128(2))),
@@ -288,10 +288,10 @@ mod tests {
             version: 1,
         };
         assert!(is_valid_at(&token, now));
-        token.expires_at = Some(now + chrono::TimeDelta::hours(1));
+        token.expires_at = Some(now + davhaven_domain::time::SignedDuration::from_hours(1));
         assert!(is_valid_at(&token, now));
         assert!(
-            !is_valid_at(&token, now + chrono::TimeDelta::hours(1)),
+            !is_valid_at(&token, now + davhaven_domain::time::SignedDuration::from_hours(1)),
             "the expiry is exclusive"
         );
         token.expires_at = None;

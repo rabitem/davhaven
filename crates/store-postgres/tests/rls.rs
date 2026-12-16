@@ -1121,7 +1121,7 @@ async fn the_audit_log_is_append_only_and_the_runtime_role_cannot_purge_it() {
         .await
         .expect_err("the runtime role purges the audit log");
     assert_eq!(sqlstate(&refused), "42501", "{refused}");
-    let cutoff: chrono::DateTime<chrono::Utc> = "2027-01-01T00:00:00Z".parse().unwrap();
+    let cutoff: davhaven_domain::time::UtcInstant = "2027-01-01T00:00:00Z".parse().unwrap();
     // Through the adapter, the missing grant is a state of the deployment, not an error: the plain purge removes
     // nothing, and the checked one says that it was not permitted (the retention worker skips the step instead of
     // reporting an internal error every tick; readiness reports it, see `migrations.rs`).
@@ -1145,13 +1145,13 @@ async fn the_audit_log_is_append_only_and_the_runtime_role_cannot_purge_it() {
 
     // The owner can: retention as a scheduled job with the migration credentials.
     let removed: i64 = sqlx::query_scalar("SELECT davhaven_purge_audit($1, 2)")
-        .bind(cutoff)
+        .bind(davhaven_store_postgres::PgInstant(cutoff))
         .fetch_one(&mut owner)
         .await
         .unwrap();
     assert_eq!(removed, 2, "the function takes at most the batch size");
     let removed: i64 = sqlx::query_scalar("SELECT davhaven_purge_audit($1, 100)")
-        .bind(cutoff)
+        .bind(davhaven_store_postgres::PgInstant(cutoff))
         .fetch_one(&mut owner)
         .await
         .unwrap();
@@ -1176,7 +1176,7 @@ async fn system_scope_reads_the_oldest_audit_event_of_all_tenants_and_the_index_
     };
     let db = seeded(&cluster).await;
     let mut owner = cluster.owner_connection(db.name()).await;
-    let parse = |text: &str| -> chrono::DateTime<chrono::Utc> { text.parse().unwrap() };
+    let parse = |text: &str| -> davhaven_domain::time::UtcInstant { text.parse().unwrap() };
     let (a, b) = (sid('a', 0), sid('b', 0));
     // The oldest record is in the log of the second tenant and has microseconds, the next one in the first tenant's.
     let (oldest, older, newer) = (
@@ -1191,7 +1191,7 @@ async fn system_scope_reads_the_oldest_audit_event_of_all_tenants_and_the_index_
         )
         .bind(tenant)
         .bind(sid('a', n))
-        .bind(at)
+        .bind(davhaven_store_postgres::PgInstant(at))
         .execute(&mut owner)
         .await
         .unwrap();
@@ -1205,11 +1205,12 @@ async fn system_scope_reads_the_oldest_audit_event_of_all_tenants_and_the_index_
     // Only system scope reads across tenants: a tenant transaction sees the oldest record of its own log, and a
     // transaction without a scope sees none.
     let mut tx = as_tenant(&db, Some(a)).await;
-    let own: Option<chrono::DateTime<chrono::Utc>> =
-        sqlx::query_scalar("SELECT at FROM audit_events ORDER BY at LIMIT 1")
+    let own: Option<davhaven_domain::time::UtcInstant> =
+        sqlx::query_scalar::<_, davhaven_store_postgres::PgInstant>("SELECT at FROM audit_events ORDER BY at LIMIT 1")
             .fetch_optional(&mut *tx)
             .await
-            .unwrap();
+            .unwrap()
+            .map(|time| time.0);
     assert_ne!(own, Some(oldest), "a tenant reads the log of another tenant");
     assert!(own.is_some_and(|at| at <= older), "the tenant reads its own log");
     drop(tx);
@@ -1253,7 +1254,7 @@ async fn an_operator_can_let_the_server_purge_the_audit_log_explicitly() {
     // The documented opt-in: `GRANT EXECUTE` on the function, for operators who run retention from the server.
     let db = TestDatabase::create_with_audit_purge(&cluster).await;
     cluster.seed(db.name()).await;
-    let cutoff: chrono::DateTime<chrono::Utc> = "2027-01-01T00:00:00Z".parse().unwrap();
+    let cutoff: davhaven_domain::time::UtcInstant = "2027-01-01T00:00:00Z".parse().unwrap();
     let mut system = db.begin_system().await.unwrap();
     assert_eq!(
         system.retention().purge_audit_checked(cutoff).await.unwrap(),
@@ -1270,7 +1271,7 @@ async fn an_operator_can_let_the_server_purge_the_audit_log_explicitly() {
         .await
         .unwrap();
     let refused = sqlx::query_scalar::<_, i64>("SELECT davhaven_purge_audit($1, 1)")
-        .bind(cutoff)
+        .bind(davhaven_store_postgres::PgInstant(cutoff))
         .fetch_one(db.pool())
         .await
         .expect_err("a revoked grant is gone");
@@ -1294,11 +1295,11 @@ async fn the_owner_job_purges_the_audit_log_for_a_server_that_may_not() {
     let before = count(&mut owner, "audit_events", "true").await;
     assert!(before >= 2, "the seed has an audit record per tenant ({before})");
 
-    let nothing_old_enough: chrono::DateTime<chrono::Utc> = "2000-01-01T00:00:00Z".parse().unwrap();
+    let nothing_old_enough: davhaven_domain::time::UtcInstant = "2000-01-01T00:00:00Z".parse().unwrap();
     assert_eq!(migrate::purge_audit(&config, nothing_old_enough).await.unwrap(), 0);
     assert_eq!(count(&mut owner, "audit_events", "true").await, before);
 
-    let cutoff: chrono::DateTime<chrono::Utc> = "2027-01-01T00:00:00Z".parse().unwrap();
+    let cutoff: davhaven_domain::time::UtcInstant = "2027-01-01T00:00:00Z".parse().unwrap();
     assert_eq!(
         migrate::purge_audit(&config, cutoff).await.unwrap(),
         u64::try_from(before).unwrap(),

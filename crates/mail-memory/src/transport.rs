@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{Email, OutgoingMail};
 use davhaven_mime::message::assemble;
 use davhaven_ports::{Clock, MailTransport, PortError, PortLabel, SendReceipt, observe};
@@ -32,7 +32,7 @@ pub struct CapturedMail {
     /// The SMTP `RCPT TO` addresses.
     pub envelope_to: Vec<Email>,
     /// When the transport accepted the mail (from the clock).
-    pub accepted_at: DateTime<Utc>,
+    pub accepted_at: UtcInstant,
 }
 
 impl CapturedMail {
@@ -153,7 +153,7 @@ impl MailTransport for MemoryMailTransport {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration;
+    use davhaven_domain::time::SignedDuration as Duration;
     use davhaven_domain::{HeaderName, HeaderText, Mailbox, MessageId};
     use davhaven_ports::PortErrorKind;
     use davhaven_ports::testing::ManualClock;
@@ -190,7 +190,7 @@ mod tests {
     async fn accepted_mails_are_captured_with_their_bytes_and_envelope() {
         let (transport, clock) = transport(10);
         let first = transport.send(&mail(1, &["a@example.net"])).await.unwrap();
-        clock.advance(Duration::minutes(5));
+        clock.advance(Duration::from_mins(5));
         let second = transport
             .send(&mail(2, &["b@example.net", "c@example.net"]))
             .await

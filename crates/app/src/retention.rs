@@ -37,8 +37,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, TimeDelta, Utc};
 use davhaven_domain::audit::PrincipalAudit;
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use davhaven_domain::{AuditActor, AuditEvent, CalendarId, PrincipalId, TenantId};
 use davhaven_ports::{AuditPurge, NewAudit, StoreError, TxMode, WorkReport, Worker};
 use uuid::Uuid;
@@ -91,7 +91,7 @@ const SECONDS_PER_DAY: f64 = 86_400.0;
 
 /// The unix seconds of `time` as a gauge value: exact for every time before the year 2106, saturating beyond (see
 /// `gauge_value` of the outbox dispatcher for the same rule).
-fn unix_seconds(time: DateTime<Utc>) -> f64 {
+fn unix_seconds(time: UtcInstant) -> f64 {
     f64::from(u32::try_from(time.timestamp().max(0)).unwrap_or(u32::MAX))
 }
 
@@ -99,36 +99,41 @@ fn unix_seconds(time: DateTime<Utc>) -> f64 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cutoffs {
     /// Done outbox records changed before this are removed.
-    pub outbox_done: DateTime<Utc>,
+    pub outbox_done: UtcInstant,
     /// Dead outbox records changed before this are removed.
-    pub outbox_dead: DateTime<Utc>,
+    pub outbox_dead: UtcInstant,
     /// Webhook delivery records created before this are removed.
-    pub deliveries: DateTime<Utc>,
+    pub deliveries: UtcInstant,
     /// Change-log rows older than this are removed.
-    pub changes: DateTime<Utc>,
+    pub changes: UtcInstant,
     /// Audit events older than this are removed.
-    pub audit: DateTime<Utc>,
+    pub audit: UtcInstant,
     /// Scheduling inbox items older than this are removed.
-    pub inbox: DateTime<Utc>,
+    pub inbox: UtcInstant,
     /// OAuth states that expired before this are removed.
-    pub oauth_states: DateTime<Utc>,
+    pub oauth_states: UtcInstant,
     /// RSVP tokens that expired or were revoked before this are removed.
-    pub rsvp_tokens: DateTime<Utc>,
+    pub rsvp_tokens: UtcInstant,
     /// Principals deleted before this are purged.
-    pub principals: DateTime<Utc>,
+    pub principals: UtcInstant,
     /// Calendars deleted before this are purged.
-    pub calendars: DateTime<Utc>,
+    pub calendars: UtcInstant,
 }
 
 /// `now` minus `delta`, saturating at the earliest representable time.
-fn before(now: DateTime<Utc>, delta: TimeDelta) -> DateTime<Utc> {
-    now.checked_sub_signed(delta).unwrap_or(DateTime::<Utc>::MIN_UTC)
+fn before(now: UtcInstant, delta: TimeDelta) -> UtcInstant {
+    now.checked_sub(delta).unwrap_or(UtcInstant::MIN)
 }
 
 impl Cutoffs {
     /// The cut-offs of `config` at `now`.
-    pub fn at(now: DateTime<Utc>, config: &RetentionConfig) -> Self {
-        let days = |days: u32| before(now, TimeDelta::try_days(i64::from(days)).unwrap_or(TimeDelta::MAX));
+    pub fn at(now: UtcInstant, config: &RetentionConfig) -> Self {
+        let days = |days: u32| {
+            before(
+                now,
+                davhaven_domain::time::try_days(i64::from(days)).unwrap_or(TimeDelta::MAX),
+            )
+        };
         Self {
             outbox_done: days(config.outbox_done_days),
             outbox_dead: days(config.outbox_dead_days),
@@ -459,7 +464,7 @@ impl RetentionWorker {
     }
 
     /// The time of the oldest audit event of all tenants, in a system transaction of its own.
-    async fn oldest_audit_event(&self) -> Result<Option<DateTime<Utc>>, StoreError> {
+    async fn oldest_audit_event(&self) -> Result<Option<UtcInstant>, StoreError> {
         let mut tx = self.core.deps().database.begin_system().await?;
         let oldest = tx.retention().oldest_audit_at().await?;
         tx.commit().await?;
@@ -550,15 +555,15 @@ impl Worker for RetentionWorker {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
     #[test]
     fn cutoffs_follow_the_retention_table() {
-        let now = Utc.with_ymd_and_hms(2027, 3, 31, 12, 0, 0).unwrap();
+        let now = UtcInstant::from_fields(2027, 3, 31, 12, 0, 0).unwrap();
         let cutoffs = Cutoffs::at(now, &RetentionConfig::default());
-        let days = |days: i64| now - TimeDelta::days(days);
+        let days = |days: i64| now - davhaven_domain::time::days(days);
         assert_eq!(cutoffs.outbox_done, days(7));
         assert_eq!(cutoffs.outbox_dead, days(30));
         assert_eq!(cutoffs.deliveries, days(30));
@@ -573,14 +578,14 @@ mod tests {
 
     #[test]
     fn huge_periods_saturate_instead_of_overflowing() {
-        let now = Utc.with_ymd_and_hms(2027, 3, 31, 12, 0, 0).unwrap();
+        let now = UtcInstant::from_fields(2027, 3, 31, 12, 0, 0).unwrap();
         let config = RetentionConfig {
             audit_days: u32::MAX,
             ..RetentionConfig::default()
         };
         let cutoffs = Cutoffs::at(now, &config);
-        assert!(cutoffs.audit < now - TimeDelta::days(365));
-        assert!(cutoffs.audit >= DateTime::<Utc>::MIN_UTC);
+        assert!(cutoffs.audit < now - davhaven_domain::time::days(365));
+        assert!(cutoffs.audit >= UtcInstant::MIN);
     }
 
     #[test]

@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeZone, Utc};
 use davhaven_app::error::{AppError, AppResult, SafeMessage};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     AccessFacts, Actor, Binding, BindingFact, BindingId, Calendar, CalendarId, CalendarKind, CalendarSlug,
     CalendarUserAddress, Channel, ComponentKind, ContentHash, CredentialId, Decision, DomainName, ETag, Email,
@@ -114,7 +114,7 @@ pub struct FakeChange {
 #[derive(Debug, Clone)]
 pub struct FakeWorld {
     pub(crate) urls: PublicUrls,
-    pub(crate) now: DateTime<Utc>,
+    pub(crate) now: UtcInstant,
     next: u128,
     pub(crate) tenants: BTreeMap<TenantId, FakeTenant>,
     pub(crate) principals: BTreeMap<PrincipalId, Principal>,
@@ -160,10 +160,7 @@ impl FakeWorld {
     pub fn new() -> Self {
         Self {
             urls: base_urls(),
-            now: Utc
-                .with_ymd_and_hms(2027, 1, 1, 0, 0, 0)
-                .single()
-                .unwrap_or(DateTime::UNIX_EPOCH),
+            now: UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap_or(UtcInstant::UNIX_EPOCH),
             next: 0,
             tenants: BTreeMap::new(),
             principals: BTreeMap::new(),
@@ -194,19 +191,20 @@ impl FakeWorld {
     }
 
     /// The current time of the fake clock.
-    pub fn now(&self) -> DateTime<Utc> {
+    pub fn now(&self) -> UtcInstant {
         self.now
     }
 
     /// Moves the clock forward.
     pub fn advance(&mut self, by: Duration) {
-        let step = chrono::Duration::from_std(by).unwrap_or_else(|_| chrono::Duration::seconds(1));
+        let step = davhaven_domain::time::SignedDuration::try_from(by)
+            .unwrap_or_else(|_| davhaven_domain::time::SignedDuration::from_secs(1));
         self.now += step;
     }
 
     /// Writes tick the clock by one second so `updated_at` and ETags of successive writes differ.
-    pub(crate) fn tick(&mut self) -> DateTime<Utc> {
-        self.now += chrono::Duration::seconds(1);
+    pub(crate) fn tick(&mut self) -> UtcInstant {
+        self.now += davhaven_domain::time::SignedDuration::from_secs(1);
         self.now
     }
 
@@ -879,7 +877,7 @@ impl FakeState {
     /// The time of the fake clock without waiting for the world: `None` while a service call of another task holds
     /// it. The protocol layer reads the time between its own calls, so a test that makes its calls one after the
     /// other always gets it.
-    pub fn try_now(&self) -> Option<DateTime<Utc>> {
+    pub fn try_now(&self) -> Option<UtcInstant> {
         self.world.try_lock().ok().map(|world| world.now())
     }
 }

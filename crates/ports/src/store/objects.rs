@@ -15,7 +15,7 @@
 //! once per mutation.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     Calendar, CalendarId, CalendarUserAddress, Classification, ComponentKind, ContentHash, ETag, ExternalKey, ObjectId,
     ObjectIndex, ObjectUri, PartStat, PrincipalId, ScheduleTag, StoredObject, Uid,
@@ -71,7 +71,7 @@ impl NewVersion {
     /// `previous` is the object being replaced, if any: its id, creation time and version are carried over (the
     /// version is incremented). Adapters that do not map columns themselves (the memory store) use this to derive
     /// every index column from `index` in one place.
-    pub fn into_stored(self, calendar: &Calendar, now: DateTime<Utc>, previous: Option<&StoredObject>) -> StoredObject {
+    pub fn into_stored(self, calendar: &Calendar, now: UtcInstant, previous: Option<&StoredObject>) -> StoredObject {
         let size = u64::try_from(self.data.len()).unwrap_or(u64::MAX);
         StoredObject {
             id: previous.map_or(self.id, |object| object.id),
@@ -122,9 +122,9 @@ pub struct WriteResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TimeRange {
     /// The start, if bounded.
-    pub start: Option<DateTime<Utc>>,
+    pub start: Option<UtcInstant>,
     /// The end, if bounded.
-    pub end: Option<DateTime<Utc>>,
+    pub end: Option<UtcInstant>,
 }
 
 impl TimeRange {
@@ -134,7 +134,7 @@ impl TimeRange {
     /// exact evaluation rejects. It delegates to the one definition in `davhaven-domain`
     /// ([`davhaven_domain::index::interval_may_overlap`]), which the SQL of the PostgreSQL adapter mirrors
     /// (`last_end >= start AND first_start <= end`) and its tests compare against.
-    pub fn may_overlap(&self, first_start: Option<DateTime<Utc>>, last_end: Option<DateTime<Utc>>) -> bool {
+    pub fn may_overlap(&self, first_start: Option<UtcInstant>, last_end: Option<UtcInstant>) -> bool {
         davhaven_domain::index::interval_may_overlap(first_start, last_end, self.start, self.end)
     }
 }
@@ -238,9 +238,9 @@ pub struct ObjectHead {
     /// The size of the stored data in bytes.
     pub size: u64,
     /// The start of the first instance (see `ObjectIndex::first_start`).
-    pub first_start: Option<DateTime<Utc>>,
+    pub first_start: Option<UtcInstant>,
     /// The end of the last instance (see `ObjectIndex::last_end`); `None` for infinity.
-    pub last_end: Option<DateTime<Utc>>,
+    pub last_end: Option<UtcInstant>,
     /// Whether the object recurs.
     pub is_recurring: bool,
     /// Whether the object is a scheduling object resource.
@@ -256,9 +256,9 @@ pub struct ObjectHead {
     /// Marker of the provider that imported the object.
     pub origin: Option<String>,
     /// When the object was created.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// When the object last changed.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// The row version.
     pub version: i64,
 }
@@ -488,14 +488,14 @@ pub trait ObjectRepo: Send {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{CalendarKind, CalendarSlug, Classification, Transparency};
     use uuid::Uuid;
 
     use super::*;
 
-    fn at(hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 3, 1, hour, 0, 0).unwrap()
+    fn at(hour: u32) -> UtcInstant {
+        UtcInstant::from_fields(2027, 3, 1, hour, 0, 0).unwrap()
     }
 
     fn id<T: From<Uuid>>(n: u128) -> T {

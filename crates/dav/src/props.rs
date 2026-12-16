@@ -27,12 +27,12 @@
 
 use core::fmt::Write as _;
 
-use chrono::{DateTime, Utc};
 use davhaven_app::AppServices;
 use davhaven_app::services::{
     BindingView, CollectionView, HomeDetail, InboxItemView, NS_APPLE_ICAL, NS_CALDAV, NS_CALENDARSERVER, NS_DAV,
     NotificationView, ObjectView, PrincipalHit, PrincipalProps, PropertyChange, PropertyName, SharingRole,
 };
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     Access, CalendarKind, CalendarUserAddress, ComponentKind, ETag, GrantAccess, GrantStatus, Limits, NotificationKind,
     PrincipalKind, PrincipalName, Privilege, PrivilegeSet, ResourceKind, ResourcePath, TenantSlug, Transparency,
@@ -377,8 +377,8 @@ fn principal_path(tenant: &TenantSlug, principal: &PrincipalName) -> ResourcePat
 }
 
 /// The `Last-Modified` and `getlastmodified` form of an instant: `Sun, 06 Nov 1994 08:49:37 GMT`.
-pub fn http_date(instant: DateTime<Utc>) -> String {
-    instant.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
+pub fn http_date(instant: UtcInstant) -> String {
+    instant.strftime("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
 /// The `Content-Type` and `getcontenttype` of a calendar object.
@@ -488,7 +488,7 @@ fn get_last_modified(subject: &Subject) -> Option<String> {
 }
 
 fn creation_date(subject: &Subject) -> Option<String> {
-    let format = |instant: DateTime<Utc>| instant.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let format = |instant: UtcInstant| instant.strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
     match subject {
         Subject::Collection(collection) => collection.calendar.as_ref().map(|calendar| format(calendar.created_at)),
         Subject::Notification(notification) => Some(format(notification.created_at)),

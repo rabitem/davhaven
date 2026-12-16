@@ -30,7 +30,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, TimeZone, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarUserAddress, EventTime, IcalLimits, ItipMethod, PartStat, ScheduleAgent};
 use davhaven_ical::itip::{
     ChangeClass, ItipDiff, MessageScope, MessageSpec, apply_organizer_changes, apply_reply_with, build_message,
@@ -50,8 +50,8 @@ fn limits() -> IcalLimits {
 }
 
 /// The moment the messages of the scenarios are built: later than the `DTSTAMP` of every stored copy.
-fn send_time() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap()
+fn send_time() -> UtcInstant {
+    UtcInstant::from_fields(2027, 2, 2, 9, 0, 0).unwrap()
 }
 
 fn updating() -> bool {
@@ -68,9 +68,9 @@ fn load(path: &Path) -> ParsedCalendar {
 fn render_time(time: &EventTime) -> String {
     match time {
         EventTime::Date(date) => format!("date {date}"),
-        EventTime::Floating(local) => format!("floating {}", local.format("%Y-%m-%dT%H:%M:%S")),
-        EventTime::Zoned { local, zone } => format!("{} {}", zone.as_str(), local.format("%Y-%m-%dT%H:%M:%S")),
-        EventTime::Utc(instant) => format!("utc {}", instant.format("%Y-%m-%dT%H:%M:%SZ")),
+        EventTime::Floating(local) => format!("floating {}", local.strftime("%Y-%m-%dT%H:%M:%S")),
+        EventTime::Zoned { local, zone } => format!("{} {}", zone.as_str(), local.strftime("%Y-%m-%dT%H:%M:%S")),
+        EventTime::Utc(instant) => format!("utc {}", instant.strftime("%Y-%m-%dT%H:%M:%SZ")),
     }
 }
 

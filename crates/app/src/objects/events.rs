@@ -14,9 +14,9 @@
 //! * "this and all following instances" splits the series in two objects like calendar clients do;
 //! * MCP writes are audited (`mcp.write`) in the transaction of the write.
 
-use chrono::{DateTime, Duration, Utc};
 use davhaven_domain::audit::McpWriteAudit;
 use davhaven_domain::events::{ObjectChange, ObjectChangeKind};
+use davhaven_domain::time::{SignedDuration as Duration, UtcInstant};
 use davhaven_domain::{
     AuditEvent, CalendarId, CalendarKind, CalendarSlug, Channel, Classification, EventData, EventTime, ExternalKey,
     IcalLimits, ObjectUri, Operation, PrincipalName, RequestContext, StoredObject, Tenant, TimeZoneName, Uid,
@@ -183,17 +183,19 @@ fn instance_of(
     let start = rid
         .to_utc(zone)
         .ok_or_else(|| davhaven_ical::IcalError::invalid("the recurrence id is not a valid time"))?;
-    let range =
-        davhaven_ical::filter::TimeRange::new(Some(start - Duration::seconds(1)), Some(start + Duration::seconds(1)));
+    let range = davhaven_ical::filter::TimeRange::new(
+        Some(start - Duration::from_secs(1)),
+        Some(start + Duration::from_secs(1)),
+    );
     let instances = davhaven_ical::expand::expand_in_zone(calendar, &range, limits, zone)?;
     let found = instances
         .into_iter()
         .find(|instance| &instance.recurrence_id == rid || instance.start == start)
         .ok_or_else(|| davhaven_ical::IcalError::invalid("the recurrence id names no instance of the event"))?;
     let mut data = davhaven_ical::merge::to_event_data(calendar, None)?;
-    let times = |at: DateTime<Utc>| {
+    let times = |at: UtcInstant| {
         if found.all_day {
-            EventTime::Date(at.date_naive())
+            EventTime::Date(at.civil().date())
         } else {
             EventTime::Utc(at)
         }

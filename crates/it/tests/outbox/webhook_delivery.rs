@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use chrono::Duration as ChronoDuration;
 use davhaven_testkit::davhaven_domain::events::{CalendarPayload, WebhookPayload};
 use davhaven_testkit::davhaven_domain::{
     AuditActor, CalendarId, CalendarKind, DeliveryId, Envelope, EventId, EventPayload, EventType, OutboxId,
@@ -25,6 +24,7 @@ use davhaven_testkit::davhaven_ports::{
 };
 use davhaven_testkit::davhaven_wire::WebhookEnvelope;
 use davhaven_testkit::http::Method;
+use davhaven_testkit::time::SignedDuration as Elapsed;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -271,7 +271,7 @@ async fn every_attempt_is_signed_afresh_under_the_same_message_id() {
     let record = setup.queue(&subscription, setup.envelope()).await;
     setup.http().answer(503);
     setup.handler.handle(&record).await.unwrap_err();
-    setup.world.clock.advance(ChronoDuration::minutes(10));
+    setup.world.clock.advance(Elapsed::from_mins(10));
     setup.handler.handle(&record).await.unwrap();
 
     let requests = setup.http().requests();
@@ -301,7 +301,7 @@ async fn a_rotated_secret_signs_next_to_the_new_one_during_the_overlap() {
         .await;
     let record = setup.queue(&subscription, setup.event()).await;
 
-    setup.world.clock.advance(ChronoDuration::hours(1));
+    setup.world.clock.advance(Elapsed::from_hours(1));
     setup.handler.handle(&record).await.unwrap();
     let request = setup.last_request();
     let signatures = header(&request, "webhook-signature").to_owned();
@@ -319,7 +319,7 @@ async fn a_rotated_secret_signs_next_to_the_new_one_during_the_overlap() {
     }
 
     // After the retry window nothing can be in flight that needs the old secret.
-    setup.world.clock.advance(ChronoDuration::hours(24));
+    setup.world.clock.advance(Elapsed::from_hours(24));
     let later = setup.queue(&subscription, setup.event()).await;
     setup.handler.handle(&later).await.unwrap();
     let request = setup.last_request();
@@ -451,7 +451,7 @@ async fn many_events_failing_their_first_attempt_do_not_switch_the_subscription_
     );
 
     // The receiver is back: the deliveries are retried and arrive.
-    setup.world.clock.advance(ChronoDuration::minutes(5));
+    setup.world.clock.advance(Elapsed::from_mins(5));
     for record in &records {
         setup.handler.handle(record).await.unwrap();
     }
@@ -481,7 +481,7 @@ async fn a_delivery_that_ends_dead_counts_once_and_a_success_starts_the_count_ov
         setup.handler.handle(record).await.unwrap_err();
     }
     assert_eq!(setup.webhook(subscription.id).await.failure_count, 0);
-    setup.world.clock.advance(ChronoDuration::hours(2));
+    setup.world.clock.advance(Elapsed::from_hours(2));
     for record in &dead {
         setup.http().answer(502);
         let error = setup.handler.handle(record).await.unwrap_err();
@@ -503,7 +503,7 @@ async fn a_delivery_that_ends_dead_counts_once_and_a_success_starts_the_count_ov
         let record = setup.queue(&subscription, setup.event()).await;
         setup.http().answer(502);
         setup.handler.handle(&record).await.unwrap_err();
-        setup.world.clock.advance(ChronoDuration::hours(2));
+        setup.world.clock.advance(Elapsed::from_hours(2));
         setup.http().answer(502);
         setup.handler.handle(&record).await.unwrap_err();
     }
@@ -618,14 +618,14 @@ async fn retries_stop_when_the_retry_window_has_passed() {
     let subscription = setup.subscription(|_| {}).await;
     let record = setup.queue(&subscription, setup.envelope()).await;
 
-    setup.world.clock.advance(ChronoDuration::minutes(59));
+    setup.world.clock.advance(Elapsed::from_mins(59));
     setup.http().answer(502);
     assert_eq!(
         setup.handler.handle(&record).await.unwrap_err(),
         HandlerError::retryable("HTTP 502")
     );
 
-    setup.world.clock.advance(ChronoDuration::minutes(1));
+    setup.world.clock.advance(Elapsed::from_mins(1));
     setup.http().answer(502);
     let error = setup.handler.handle(&record).await.unwrap_err();
     assert_eq!(error, HandlerError::permanent("the retry window ended (HTTP 502)"));
@@ -653,13 +653,13 @@ async fn a_store_that_stays_down_does_not_keep_a_record_alive_past_the_window() 
     let record = setup.queue(&subscription, setup.envelope()).await;
 
     setup.world.db.set_outage(true);
-    setup.world.clock.advance(ChronoDuration::minutes(59));
+    setup.world.clock.advance(Elapsed::from_mins(59));
     assert_eq!(
         setup.handler.handle(&record).await.unwrap_err(),
         HandlerError::retryable("the store is not available"),
         "inside the window an outage is retried"
     );
-    setup.world.clock.advance(ChronoDuration::minutes(2));
+    setup.world.clock.advance(Elapsed::from_mins(2));
     assert_eq!(
         setup.handler.handle(&record).await.unwrap_err(),
         HandlerError::permanent("the retry window ended"),
@@ -704,7 +704,7 @@ async fn an_attempt_whose_settlement_is_lost_after_the_window_marks_the_delivery
     let record = setup.queue(&subscription, setup.envelope()).await;
 
     // The receiver accepted the event, but the store failed the settlement, and the retry window is over.
-    setup.world.clock.advance(ChronoDuration::hours(2));
+    setup.world.clock.advance(Elapsed::from_hours(2));
     let error = setup.handler.handle(&record).await.unwrap_err();
     assert_eq!(error, HandlerError::permanent("the retry window ended"));
     let row = setup.delivery(&record).await;
@@ -769,7 +769,7 @@ async fn deliveries_still_pending_when_the_subscription_is_switched_off_end_with
         setup.queue(&subscription, setup.event()).await,
         setup.queue(&subscription, setup.event()).await,
     ];
-    setup.world.clock.advance(ChronoDuration::hours(2));
+    setup.world.clock.advance(Elapsed::from_hours(2));
     setup.http().answer(502);
     setup.handler.handle(&first).await.unwrap_err();
     assert!(
@@ -796,7 +796,7 @@ async fn a_deleted_subscription_or_delivery_leaves_nothing_to_do() {
     let record = setup.queue(&subscription, setup.envelope()).await;
 
     // The delivery row is gone (retention), the subscription exists.
-    setup.world.clock.advance(ChronoDuration::days(31));
+    setup.world.clock.advance(davhaven_testkit::time::days(31));
     let mut system = setup.world.db.store().begin_system().await.unwrap();
     system
         .retention()
@@ -981,7 +981,7 @@ async fn the_noop_handler_completes_without_sending_and_marks_the_delivery_dead(
 
     // Handling it again, and records whose delivery is gone, are fine.
     noop.handle(&record).await.unwrap();
-    setup.world.clock.advance(ChronoDuration::days(31));
+    setup.world.clock.advance(davhaven_testkit::time::days(31));
     let mut system = setup.world.db.store().begin_system().await.unwrap();
     system
         .retention()

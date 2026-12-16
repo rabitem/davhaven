@@ -75,7 +75,7 @@ fn descriptions_are_bounded_in_characters_and_have_no_control_characters() {
 }
 
 fn subscription() -> WebhookSubscription {
-    let at = chrono::DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+    let at = davhaven_domain::time::UtcInstant::from_timestamp(1_800_000_000, 0).unwrap();
     WebhookSubscription {
         id: WebhookId::from_uuid(uuid::Uuid::from_u128(1)),
         tenant_id: davhaven_domain::TenantId::from_uuid(uuid::Uuid::from_u128(2)),

@@ -1,7 +1,7 @@
 //! Repositories for the outbox, webhooks, external provider accounts and OAuth states.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     DeliveryId, EventId, EventType, ExternalAccount, ExternalAccountId, OutboxId, PrincipalId, TenantId, WebhookId,
     WebhookSubscription,
@@ -104,11 +104,11 @@ pub struct DeliveryRecord {
     /// The error of the last attempt, for operators.
     pub last_error: Option<String>,
     /// When the last attempt happened (or when the delivery was created).
-    pub at: DateTime<Utc>,
+    pub at: UtcInstant,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -298,11 +298,11 @@ pub struct OAuthState {
     /// The PKCE verifier, sealed with the secret sealer.
     pub pkce_verifier_sealed: Vec<u8>,
     /// When the state stops being valid.
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: UtcInstant,
     /// When the state was consumed, if it was.
-    pub used_at: Option<DateTime<Utc>>,
+    pub used_at: Option<UtcInstant>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
 }
 
 impl core::fmt::Debug for OAuthState {
@@ -357,7 +357,7 @@ mod tests {
 
     #[test]
     fn oauth_states_do_not_debug_print_secrets() {
-        let at = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let at = UtcInstant::from_timestamp(1_800_000_000, 0).unwrap();
         let state = OAuthState {
             id: Uuid::from_u128(1),
             tenant_id: TenantId::from_uuid(Uuid::from_u128(2)),

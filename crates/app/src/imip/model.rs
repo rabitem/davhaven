@@ -22,7 +22,7 @@
 //! }
 //! ```
 
-use chrono::{Duration, NaiveDate, NaiveDateTime, TimeZone};
+use davhaven_domain::time::{CivilDate, CivilTime};
 use davhaven_domain::{EventData, EventTime, TimeZoneName};
 use serde_json::{Value, json};
 
@@ -147,29 +147,26 @@ fn shorten(text: String, max: usize) -> String {
     cut
 }
 
-fn moment(local: NaiveDateTime, zone: Option<&str>) -> Value {
+fn moment(local: CivilTime, zone: Option<&str>) -> Value {
     json!({
-        "date": local.format("%Y-%m-%d").to_string(),
-        "time": local.format("%H:%M").to_string(),
+        "date": local.strftime("%Y-%m-%d").to_string(),
+        "time": local.strftime("%H:%M").to_string(),
         "zone": zone,
     })
 }
 
-fn day(date: NaiveDate) -> Value {
-    json!({ "date": date.format("%Y-%m-%d").to_string(), "time": null, "zone": null })
+fn day(date: CivilDate) -> Value {
+    json!({ "date": date.strftime("%Y-%m-%d").to_string(), "time": null, "zone": null })
 }
 
 /// The wall-clock time of a point of an event as the mail shows it, and the zone to name next to it. UTC
 /// instants are shown in `display_zone`, floating times as they are (they mean the same wherever the reader is).
-fn wall_clock(time: &EventTime, display_zone: TimeZoneName) -> Option<(NaiveDateTime, Option<String>)> {
+fn wall_clock(time: &EventTime, display_zone: TimeZoneName) -> Option<(CivilTime, Option<String>)> {
     match time {
-        EventTime::Date(date) => date.and_hms_opt(0, 0, 0).map(|local| (local, None)),
+        EventTime::Date(date) => Some((date.at(0, 0, 0, 0), None)),
         EventTime::Floating(local) => Some((*local, None)),
         EventTime::Zoned { local, zone } => Some((*local, Some(zone.as_str().to_owned()))),
-        EventTime::Utc(instant) => Some((
-            instant.with_timezone(&display_zone.tz()).naive_local(),
-            Some(display_zone.as_str().to_owned()),
-        )),
+        EventTime::Utc(instant) => Some((display_zone.to_local(*instant)?, Some(display_zone.as_str().to_owned()))),
     }
 }
 
@@ -181,17 +178,17 @@ fn timed_end(event: &EventData, start: &EventTime, display_zone: TimeZoneName) -
         return Some(moment(local, zone.as_deref()));
     }
     let seconds = event.duration.as_ref()?.seconds();
-    let by = Duration::try_seconds(seconds)?;
+    let by = davhaven_domain::time::try_seconds(seconds)?;
     match start {
         EventTime::Zoned { local, zone } => {
-            let begin = zone.tz().from_local_datetime(local).earliest()?;
-            let finish = begin.checked_add_signed(by)?;
-            Some(moment(finish.naive_local(), Some(zone.as_str())))
+            let begin = zone.resolve_local(*local)?;
+            let finish = begin.checked_add(by)?;
+            Some(moment(zone.to_local(finish)?, Some(zone.as_str())))
         }
-        EventTime::Floating(local) => Some(moment(local.checked_add_signed(by)?, None)),
+        EventTime::Floating(local) => Some(moment(local.checked_add(by).ok()?, None)),
         EventTime::Utc(instant) => {
-            let finish = instant.checked_add_signed(by)?.with_timezone(&display_zone.tz());
-            Some(moment(finish.naive_local(), Some(display_zone.as_str())))
+            let finish = display_zone.to_local(instant.checked_add(by)?)?;
+            Some(moment(finish, Some(display_zone.as_str())))
         }
         EventTime::Date(_) => None,
     }
@@ -199,13 +196,17 @@ fn timed_end(event: &EventData, start: &EventTime, display_zone: TimeZoneName) -
 
 /// The last day of an all-day event, inclusive, when it is later than the first one. `DTEND` of an all-day
 /// event is exclusive in iCalendar; the templates take the last day itself.
-fn all_day_end(event: &EventData, first: NaiveDate) -> Option<Value> {
+fn all_day_end(event: &EventData, first: CivilDate) -> Option<Value> {
     let last = match (&event.end, &event.duration) {
-        (Some(EventTime::Date(end)), _) => end.pred_opt()?,
+        (Some(EventTime::Date(end)), _) => end.yesterday().ok()?,
         (Some(other), _) => wall_clock(other, TimeZoneName::utc())?.0.date(),
         (None, Some(duration)) => {
             let days = duration.seconds().checked_div(86_400)?;
-            first.checked_add_signed(Duration::try_days(days)?)?.pred_opt()?
+            first
+                .checked_add(davhaven_domain::time::try_days(days)?)
+                .ok()?
+                .yesterday()
+                .ok()?
         }
         (None, None) => first,
     };

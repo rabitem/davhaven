@@ -40,7 +40,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_ports::{PluginError, PortError, ProfileSigner};
 
 use super::{CmsProfileSigner, PLUGIN, Pems};
@@ -140,7 +140,7 @@ pub enum Refresh {
     /// The files changed and the signer was replaced.
     Reloaded {
         /// When the certificate of the new signer ends.
-        not_after: Option<DateTime<Utc>>,
+        not_after: Option<UtcInstant>,
         /// The generation of the new signer: 2 for the first renewal, and so on.
         generation: u64,
     },
@@ -243,7 +243,7 @@ impl ReloadingProfileSigner {
     }
 
     /// When the certificate of the signer in use ends, if it says so in a form that can be read.
-    pub fn not_after(&self) -> Option<DateTime<Utc>> {
+    pub fn not_after(&self) -> Option<UtcInstant> {
         self.loaded().signer.not_after()
     }
 
@@ -260,14 +260,14 @@ impl ReloadingProfileSigner {
 
     /// What the operator should hear when the certificate in use has run out or is about to (see
     /// [`CmsProfileSigner::expiry_warning`]).
-    pub fn expiry_warning(&self, now: DateTime<Utc>) -> Option<String> {
+    pub fn expiry_warning(&self, now: UtcInstant) -> Option<String> {
         self.loaded().signer.expiry_warning(now)
     }
 
     /// Whether a check is due at `now`: none was made yet, the last one is [`CHECK_INTERVAL`] ago (less [`CLOCK_TOLERANCE`]),
     /// or `now` is before the last one (the clock was set back: a check is overdue for sure, and waiting for the clock to catch
     /// up would stall the renewal).
-    fn due(&self, now: DateTime<Utc>) -> bool {
+    fn due(&self, now: UtcInstant) -> bool {
         let last = self.last_check.load(Ordering::Acquire);
         let now = now.timestamp_millis();
         let millis = |span: Duration| i64::try_from(span.as_millis()).unwrap_or(i64::MAX);
@@ -279,7 +279,7 @@ impl ReloadingProfileSigner {
     /// the signer when they changed and the new pair works (see the module documentation).
     ///
     /// This blocks on the file system: call it on a blocking thread, never on an async worker thread.
-    pub fn refresh(&self, now: DateTime<Utc>) -> Refresh {
+    pub fn refresh(&self, now: UtcInstant) -> Refresh {
         if !self.due(now) {
             return Refresh::NotDue;
         }
@@ -306,7 +306,7 @@ impl ReloadingProfileSigner {
         Refresh::Kept { reason }
     }
 
-    fn check(&self, now: DateTime<Utc>) -> Refresh {
+    fn check(&self, now: UtcInstant) -> Refresh {
         let stamp = match Stamp::of(&self.certificate_file, &self.private_key_file) {
             Ok(stamp) => stamp,
             Err(error) => return Refresh::kept(&error),
@@ -343,7 +343,7 @@ impl ReloadingProfileSigner {
             Some(end) if end <= now => {
                 return self.refuse(
                     stamp,
-                    format!("the new certificate ended on {}", end.format("%Y-%m-%d")),
+                    format!("the new certificate ended on {}", end.strftime("%Y-%m-%d")),
                 );
             }
             Some(_) => {}
@@ -365,7 +365,7 @@ impl ReloadingProfileSigner {
 }
 
 impl ProfileSigner for ReloadingProfileSigner {
-    fn sign(&self, profile: &[u8], signed_at: DateTime<Utc>) -> Result<Vec<u8>, PortError> {
+    fn sign(&self, profile: &[u8], signed_at: UtcInstant) -> Result<Vec<u8>, PortError> {
         self.loaded().signer.sign(profile, signed_at)
     }
 }

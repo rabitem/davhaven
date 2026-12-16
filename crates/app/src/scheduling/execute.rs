@@ -5,8 +5,8 @@
 //! `after_write` (the mails need the id the object got when it was stored). A [`Plan`] carries the decision from
 //! one to the other, through the [`Handover`](crate::objects::Handover) of the write.
 
-use chrono::{DateTime, Utc};
 use davhaven_domain::events::SchedulingReplyPayload;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarId, CalendarUserAddress, Channel, CuType, EventPayload, EventType, ItipMethod, ObjectId, OutboxId,
     PartStat, Principal, PrincipalId, RequestContext, Scope, Tenant, TenantId, Uid,
@@ -397,7 +397,7 @@ impl Scheduler {
 }
 
 /// A whole-object message of `method` for `recipient`.
-pub(crate) fn whole(method: ItipMethod, recipient: &CalendarUserAddress, now: DateTime<Utc>) -> MessageSpec {
+pub(crate) fn whole(method: ItipMethod, recipient: &CalendarUserAddress, now: UtcInstant) -> MessageSpec {
     MessageSpec {
         scope: MessageScope::Whole,
         ..MessageSpec::new(method, recipient.clone(), now)

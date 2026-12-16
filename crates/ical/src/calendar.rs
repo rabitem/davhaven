@@ -15,10 +15,8 @@ use calcard::icalendar::{
     ICalendarPeriod, ICalendarProperty, ICalendarScheduleAgentValue, ICalendarUserTypes, ICalendarValue,
     ICalendarValueType, Uri,
 };
-use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeDelta, Timelike, Utc};
-use davhaven_domain::{
-    CalendarUserAddress, ComponentKind, CuType, EventTime, PartStat, Role, ScheduleAgent, TimeZoneName,
-};
+use davhaven_domain::time::{CivilDate, CivilTime, UtcInstant};
+use davhaven_domain::{CalendarUserAddress, ComponentKind, CuType, EventTime, PartStat, Role, ScheduleAgent};
 
 use crate::error::IcalError;
 use crate::zones::Zones;
@@ -238,15 +236,15 @@ pub(crate) fn text_entry(name: Prop, value: &str) -> ICalendarEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Moment {
     /// A calendar date (`VALUE=DATE`).
-    Date(NaiveDate),
+    Date(CivilDate),
     /// A local time without a zone.
-    Floating(NaiveDateTime),
+    Floating(CivilTime),
     /// An absolute instant (`Z` suffix or a numeric offset), as naive UTC.
-    Utc(NaiveDateTime),
+    Utc(CivilTime),
     /// A local time with a `TZID`, as written (not yet resolved).
     Zoned {
         /// The wall-clock time.
-        local: NaiveDateTime,
+        local: CivilTime,
         /// The `TZID` parameter value.
         tzid: String,
     },
@@ -259,20 +257,20 @@ impl Moment {
     }
 
     /// The wall-clock value: the local time, the date at midnight, or the UTC time.
-    pub(crate) fn local(&self) -> NaiveDateTime {
+    pub(crate) fn local(&self) -> CivilTime {
         match self {
-            Self::Date(date) => date.and_time(chrono::NaiveTime::MIN),
+            Self::Date(date) => date.to_datetime(davhaven_domain::time::WallTime::MIN),
             Self::Floating(local) | Self::Utc(local) | Self::Zoned { local, .. } => *local,
         }
     }
 
     /// The calendar date of the wall-clock value.
-    pub(crate) fn date(&self) -> NaiveDate {
+    pub(crate) fn date(&self) -> CivilDate {
         self.local().date()
     }
 
     /// A copy of this moment with another wall-clock value in the same kind and zone.
-    pub(crate) fn with_local(&self, local: NaiveDateTime) -> Self {
+    pub(crate) fn with_local(&self, local: CivilTime) -> Self {
         match self {
             Self::Date(_) => Self::Date(local.date()),
             Self::Floating(_) => Self::Floating(local),
@@ -289,7 +287,7 @@ impl Moment {
         match self {
             Self::Date(date) => EventTime::Date(*date),
             Self::Floating(local) => EventTime::Floating(*local),
-            Self::Utc(local) => EventTime::Utc(local.and_utc()),
+            Self::Utc(local) => UtcInstant::from_utc(*local).map_or(EventTime::Floating(*local), EventTime::Utc),
             Self::Zoned { local, tzid } => match zones.iana_name(tzid) {
                 Some(zone) => EventTime::Zoned { local: *local, zone },
                 None => zones.to_utc(self).map_or(EventTime::Floating(*local), EventTime::Utc),
@@ -306,7 +304,7 @@ impl Moment {
                 local: *local,
                 tzid: zone.as_str().to_owned(),
             },
-            EventTime::Utc(instant) => Self::Utc(instant.naive_utc()),
+            EventTime::Utc(instant) => Self::Utc(instant.civil()),
         }
     }
 }
@@ -319,8 +317,8 @@ pub(crate) fn moment_from_partial(value: &PartialDateTime, date_only: bool, tzid
     }
     match parsed.offset {
         Some(offset) => {
-            let seconds = TimeDelta::try_seconds(i64::from(offset.local_minus_utc()))?;
-            let utc = parsed.date_time.checked_sub_signed(seconds)?;
+            let seconds = davhaven_domain::time::try_seconds(i64::from(offset.seconds()))?;
+            let utc = parsed.date_time.checked_sub(seconds).ok()?;
             Some(Moment::Utc(utc))
         }
         None => Some(match tzid {
@@ -450,7 +448,7 @@ impl Length {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// The `PartialDateTime` for a naive date-time; `None` for years outside the representable range.
-pub(crate) fn partial_from_local(local: NaiveDateTime, with_time: bool, utc: bool) -> Option<PartialDateTime> {
+pub(crate) fn partial_from_local(local: CivilTime, with_time: bool, utc: bool) -> Option<PartialDateTime> {
     let mut value = PartialDateTime {
         year: Some(u16::try_from(local.year()).ok()?),
         month: Some(u8::try_from(local.month()).ok()?),
@@ -485,7 +483,7 @@ pub(crate) fn moment_value(moment: &Moment) -> Option<(ICalendarValue, Vec<ICale
     let value = match moment {
         Moment::Date(date) => {
             params.push(ICalendarParameter::value(ICalendarValueType::Date));
-            partial_from_local(date.and_time(chrono::NaiveTime::MIN), false, false)?
+            partial_from_local(date.to_datetime(davhaven_domain::time::WallTime::MIN), false, false)?
         }
         Moment::Floating(local) => partial_from_local(*local, true, false)?,
         Moment::Utc(local) => partial_from_local(*local, true, true)?,
@@ -498,8 +496,8 @@ pub(crate) fn moment_value(moment: &Moment) -> Option<(ICalendarValue, Vec<ICale
 }
 
 /// A `DTSTAMP`-style property for an instant.
-pub(crate) fn instant_entry(name: Prop, instant: DateTime<Utc>) -> Option<ICalendarEntry> {
-    moment_entry(name, &Moment::Utc(instant.naive_utc()))
+pub(crate) fn instant_entry(name: Prop, instant: UtcInstant) -> Option<ICalendarEntry> {
+    moment_entry(name, &Moment::Utc(instant.civil()))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -550,11 +548,11 @@ pub(crate) fn text_line(name: &str, value: &str) -> String {
 /// The content line of a date or date-time property.
 pub(crate) fn moment_line(name: &str, moment: &Moment) -> String {
     match moment {
-        Moment::Date(date) => format!("{name};VALUE=DATE:{}", date.format("%Y%m%d")),
-        Moment::Floating(local) => format!("{name}:{}", local.format("%Y%m%dT%H%M%S")),
-        Moment::Utc(utc) => format!("{name}:{}Z", utc.format("%Y%m%dT%H%M%S")),
+        Moment::Date(date) => format!("{name};VALUE=DATE:{}", date.strftime("%Y%m%d")),
+        Moment::Floating(local) => format!("{name}:{}", local.strftime("%Y%m%dT%H%M%S")),
+        Moment::Utc(utc) => format!("{name}:{}Z", utc.strftime("%Y%m%dT%H%M%S")),
         Moment::Zoned { local, tzid } => {
-            format!("{name};TZID={}:{}", param_value(tzid), local.format("%Y%m%dT%H%M%S"))
+            format!("{name};TZID={}:{}", param_value(tzid), local.strftime("%Y%m%dT%H%M%S"))
         }
     }
 }
@@ -690,11 +688,6 @@ pub(crate) fn is_schedule_param(name: &Param) -> bool {
     )
 }
 
-/// The zone name of a resolved IANA zone, for `EventTime`.
-pub(crate) fn zone_name(zone: chrono_tz::Tz) -> Option<TimeZoneName> {
-    TimeZoneName::parse(zone.name()).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use calcard::Entry;
@@ -744,10 +737,9 @@ mod tests {
         assert_eq!(
             start,
             Moment::Zoned {
-                local: NaiveDate::from_ymd_opt(2027, 3, 1)
+                local: davhaven_domain::time::date(2027, 3, 1)
                     .unwrap()
-                    .and_hms_opt(10, 0, 0)
-                    .unwrap(),
+                    .to_datetime(davhaven_domain::time::hms(10, 0, 0).unwrap()),
                 tzid: "Europe/Berlin".to_owned(),
             }
         );
@@ -761,7 +753,7 @@ mod tests {
             let root = parse(&text);
             let event = root.children.first().unwrap();
             let moment = entry_moment(event.first(&Prop::Dtstart).unwrap()).unwrap();
-            let expected_date = NaiveDate::from_ymd_opt(2027, 3, 1).unwrap();
+            let expected_date = davhaven_domain::time::date(2027, 3, 1).unwrap();
             assert_eq!(moment.date(), expected_date, "{input}");
             let rebuilt = moment_entry(Prop::Dtstart, &moment).unwrap();
             let again = entry_moment(&rebuilt).unwrap();

@@ -4,8 +4,8 @@
 //! account changes, MCP writes, RSVP answers, inbound iTIP decisions). They carry ids, kinds and counters, never
 //! secrets, event bodies or e-mail addresses (PLAN 2.18).
 
-use chrono::{DateTime, Utc};
 use davhaven_domain::AuditActor;
+use davhaven_domain::time::UtcInstant;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -17,7 +17,8 @@ pub struct AuditEventView {
     /// The event id.
     pub id: Uuid,
     /// When it happened.
-    pub at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub at: UtcInstant,
     /// Who acted.
     #[schema(schema_with = crate::schema::audit_actor)]
     pub actor: AuditActor,
@@ -39,7 +40,7 @@ mod tests {
     fn audit_views_round_trip() {
         let view = AuditEventView {
             id: Uuid::from_u128(1),
-            at: DateTime::UNIX_EPOCH,
+            at: UtcInstant::UNIX_EPOCH,
             actor: AuditActor::system(),
             action: "credential.created".to_owned(),
             target: Some("app_password:018f3c1e-7b2a-7c3d-9e4f-000000000001".to_owned()),

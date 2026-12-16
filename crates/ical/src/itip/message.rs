@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use calcard::icalendar::{ICalendarEntry, ICalendarValue, Uri};
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarUserAddress, EventTime, IcalLimits, ItipMethod};
 
 use super::{strip_schedule_in, upper, utc_zones};
@@ -54,7 +54,7 @@ pub struct MessageSpec {
     /// stored copy could be taken for an older message than the `REQUEST` it follows and be ignored. It is
     /// written to every component of the message; `SEQUENCE` stays the one of the copy the message is built
     /// from, which is at least the one of every `REQUEST` sent before.
-    pub dtstamp: DateTime<Utc>,
+    pub dtstamp: UtcInstant,
     /// How many attendees a `REQUEST` or `CANCEL` shows.
     pub attendees: AttendeeVisibility,
     /// For `REPLY`: the remark of the attendee, written as `COMMENT` (RFC 5546 section 3.2.3). Ignored for the
@@ -64,7 +64,7 @@ pub struct MessageSpec {
 
 impl MessageSpec {
     /// A message of `method` for `recipient` that covers the whole object and shows only the recipient.
-    pub fn new(method: ItipMethod, recipient: CalendarUserAddress, dtstamp: DateTime<Utc>) -> Self {
+    pub fn new(method: ItipMethod, recipient: CalendarUserAddress, dtstamp: UtcInstant) -> Self {
         Self {
             method,
             recipient,

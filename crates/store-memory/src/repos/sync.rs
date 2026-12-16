@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarId, CollectionKey, CollectionKind, ObjectUri, PrincipalId};
 use davhaven_ports::store::MAX_PAGE_LIMIT;
 use davhaven_ports::{Change, ChangeBatch, ChangeKind, ChangeRepo, StoreError, SyncPosition};
@@ -42,7 +42,7 @@ impl TenantData {
         kind: CollectionKind,
         uri: &str,
         change: ChangeKind,
-        at: DateTime<Utc>,
+        at: UtcInstant,
     ) -> Result<u64, StoreError> {
         let uri = ObjectUri::parse(uri).map_err(|error| misuse(&error.to_string()))?;
         let seq = self.bump_principal(principal, kind).ok_or(StoreError::NotFound)?;
@@ -66,7 +66,7 @@ impl TenantData {
         seq: u64,
         uri: &ObjectUri,
         change: ChangeKind,
-        at: DateTime<Utc>,
+        at: UtcInstant,
     ) {
         self.log(
             CollectionKind::Calendar,

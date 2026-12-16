@@ -11,8 +11,8 @@ use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH, LAST_MODIFIED};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
-use chrono::{DateTime, Utc};
 use davhaven_app::services::{Conditional, FeedResponse, PresentedCredential, SecretString};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{Channel, ETag};
 use davhaven_http::problem::{EdgeProblem, ProblemCode};
 
@@ -36,8 +36,8 @@ fn conditional(headers: &HeaderMap) -> Conditional {
 }
 
 /// An HTTP date (`Sun, 06 Nov 1994 08:49:37 GMT`).
-pub(crate) fn http_date(time: DateTime<Utc>) -> String {
-    time.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
+pub(crate) fn http_date(time: UtcInstant) -> String {
+    time.strftime("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 
 /// The response for a feed: 304 for a current client copy, the document otherwise.
@@ -82,9 +82,9 @@ pub(crate) async fn feed(
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone as _;
     use davhaven_app::services::FeedBody;
     use davhaven_domain::EventDuration;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn http_dates_follow_rfc_9110() {
-        let time = Utc.with_ymd_and_hms(1994, 11, 6, 8, 49, 37).unwrap();
+        let time = UtcInstant::from_fields(1994, 11, 6, 8, 49, 37).unwrap();
         assert_eq!(http_date(time), "Sun, 06 Nov 1994 08:49:37 GMT");
     }
 
@@ -120,7 +120,7 @@ mod tests {
             etag: ETag::from_bytes(text.as_bytes()),
             body: text.to_owned(),
             calendar_name: "Work".to_owned(),
-            last_modified: Some(Utc.with_ymd_and_hms(2027, 3, 1, 10, 0, 0).unwrap()),
+            last_modified: Some(UtcInstant::from_fields(2027, 3, 1, 10, 0, 0).unwrap()),
             refresh_interval: EventDuration::parse("PT15M").unwrap(),
         }
     }

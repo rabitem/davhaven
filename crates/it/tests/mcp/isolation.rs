@@ -4,9 +4,9 @@
 //! and text for a calendar of another tenant, a calendar of a stranger and an id that nobody ever made, for every tool
 //! that takes an id, and asking changes nothing.
 
-use chrono::Duration;
 use davhaven_testkit::Actor;
 use davhaven_testkit::davhaven_domain::{CalendarKind, Scope};
+use davhaven_testkit::time::SignedDuration as Duration;
 use serde_json::{Value, json};
 
 use super::support::{World, data};
@@ -168,10 +168,12 @@ async fn tokens_that_are_no_good_are_refused_before_anything_is_looked_at() {
     }
 
     // A token that expired.
-    let expiring = world.mint(&acme, &anna, &both, world.now() + Duration::hours(1)).await;
+    let expiring = world
+        .mint(&acme, &anna, &both, world.now() + Duration::from_hours(1))
+        .await;
     let assistant = world.mcp(&expiring.secret);
     assert_eq!(assistant.post("ping", &json!({})).await.status, 200);
-    world.clock.advance(Duration::hours(2));
+    world.clock.advance(Duration::from_hours(2));
     assert_eq!(
         assistant.post("ping", &json!({})).await.status,
         401,
@@ -179,7 +181,9 @@ async fn tokens_that_are_no_good_are_refused_before_anything_is_looked_at() {
     );
 
     // A token that was revoked, at once.
-    let revoked = world.mint(&acme, &anna, &both, world.now() + Duration::days(1)).await;
+    let revoked = world
+        .mint(&acme, &anna, &both, world.now() + davhaven_testkit::time::days(1))
+        .await;
     let assistant = world.mcp(&revoked.secret);
     assert_eq!(assistant.post("ping", &json!({})).await.status, 200);
     world.revoke(&acme, revoked.token.id).await;

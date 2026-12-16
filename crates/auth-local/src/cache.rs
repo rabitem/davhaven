@@ -27,8 +27,8 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 
-use chrono::{DateTime, TimeDelta, Utc};
 use davhaven_domain::CredentialRef;
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use davhaven_ports::StoredHash;
 use tokio::sync::Mutex;
 
@@ -42,15 +42,15 @@ pub struct Verified {
     /// The credential generation of the principal at that time; another generation is not covered.
     pub generation: Option<i32>,
     /// When the credential expires, if it can.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<UtcInstant>,
 }
 
 #[derive(Debug, Clone)]
 struct Entry {
     verified: Verified,
-    valid_until: DateTime<Utc>,
+    valid_until: UtcInstant,
     /// When the entry was last used, for the eviction of the least recently used.
-    used_at: DateTime<Utc>,
+    used_at: UtcInstant,
 }
 
 /// The size a table of `max` entries is cut back to when it is full: about nine tenths, never less than one slot
@@ -89,7 +89,7 @@ impl VerifiedCache {
     /// A cache whose entries live `ttl`, holding at most `max_entries` of them.
     pub fn new(ttl: core::time::Duration, max_entries: usize) -> Self {
         Self {
-            ttl: TimeDelta::from_std(ttl).unwrap_or(TimeDelta::MAX),
+            ttl: TimeDelta::try_from(ttl).unwrap_or(TimeDelta::MAX),
             max_entries: max_entries.max(1),
             entries: Mutex::new(HashMap::new()),
         }
@@ -97,7 +97,7 @@ impl VerifiedCache {
 
     /// The entry stored under `key`, unless it has expired at `now` (an expired entry is removed). A hit counts as a
     /// use for the eviction of the least recently used.
-    pub async fn get(&self, key: &[u8], now: DateTime<Utc>) -> Option<Verified> {
+    pub async fn get(&self, key: &[u8], now: UtcInstant) -> Option<Verified> {
         let mut entries = self.entries.lock().await;
         match entries.get_mut(key) {
             Some(entry) if entry.valid_until > now => {
@@ -114,8 +114,8 @@ impl VerifiedCache {
 
     /// Stores a verified credential under `key` at `now`; it is valid until the TTL has passed or the credential
     /// expires, whichever comes first. A credential that has expired already is not stored.
-    pub async fn insert(&self, key: Vec<u8>, verified: Verified, now: DateTime<Utc>) {
-        let ttl_end = now.checked_add_signed(self.ttl).unwrap_or(DateTime::<Utc>::MAX_UTC);
+    pub async fn insert(&self, key: Vec<u8>, verified: Verified, now: UtcInstant) {
+        let ttl_end = now.checked_add(self.ttl).unwrap_or(UtcInstant::MAX);
         let valid_until = verified.expires_at.map_or(ttl_end, |expires| expires.min(ttl_end));
         if valid_until <= now {
             return;
@@ -155,17 +155,17 @@ impl VerifiedCache {
 mod tests {
     use core::time::Duration;
 
-    use chrono::TimeZone as _;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{CredentialKind, TokenId};
     use uuid::Uuid;
 
     use super::*;
 
-    fn at(minute: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap() + TimeDelta::minutes(minute)
+    fn at(minute: i64) -> UtcInstant {
+        UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap() + TimeDelta::from_mins(minute)
     }
 
-    fn verified(n: u128, expires_at: Option<DateTime<Utc>>) -> Verified {
+    fn verified(n: u128, expires_at: Option<UtcInstant>) -> Verified {
         let token = TokenId::from_uuid(Uuid::from_u128(n));
         Verified {
             credential: CredentialRef::api_token(token),

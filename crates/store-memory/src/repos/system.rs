@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     ApiToken, AuditEvent, CalendarId, CollectionKind, CredentialKind, DomainName, ObjectUri, PrincipalId, Tenant,
     TenantId, TenantSlug, TokenId, TokenKind,
@@ -349,10 +349,10 @@ impl CredentialLookup for MemSystemTx {
 
 /// The values of a claim that fence a settle: the attempt number and the lease end the claim wrote. `None` for the
 /// unfenced settle, which only requires the record to be in flight.
-type Fence = Option<(u32, DateTime<Utc>)>;
+type Fence = Option<(u32, UtcInstant)>;
 
 /// The attempt number and lease end that a claim wrote.
-fn fence_of(claim: &OutboxClaim) -> (u32, DateTime<Utc>) {
+fn fence_of(claim: &OutboxClaim) -> (u32, UtcInstant) {
     (claim.attempt, micros(claim.locked_until))
 }
 
@@ -410,7 +410,7 @@ impl MemSystemTx {
     fn settle_deferred(
         &mut self,
         key: OutboxKey,
-        until: DateTime<Utc>,
+        until: UtcInstant,
         note: &str,
         fence: Fence,
     ) -> Result<(), StoreError> {
@@ -451,7 +451,7 @@ impl OutboxQueue for MemSystemTx {
             let now = self.now();
             let until = micros(lease_end(now, lease));
             let take = usize::try_from(limit.min(davhaven_ports::store::MAX_PAGE_LIMIT)).unwrap_or(usize::MAX);
-            let mut due: Vec<(DateTime<Utc>, davhaven_domain::OutboxId, TenantId)> = Vec::new();
+            let mut due: Vec<(UtcInstant, davhaven_domain::OutboxId, TenantId)> = Vec::new();
             for (tenant, entry) in &self.guard.tenants {
                 for record in entry.data.outbox.values() {
                     let ready = match record.status {
@@ -501,7 +501,7 @@ impl OutboxQueue for MemSystemTx {
         )
     }
 
-    async fn defer_claimed(&mut self, claim: OutboxClaim, until: DateTime<Utc>, note: &str) -> Result<(), StoreError> {
+    async fn defer_claimed(&mut self, claim: OutboxClaim, until: UtcInstant, note: &str) -> Result<(), StoreError> {
         observed!(
             "outbox.defer_claimed",
             self.settle_deferred(claim.key, until, note, Some(fence_of(&claim)))
@@ -555,11 +555,7 @@ struct ExpiredInbox {
 
 #[async_trait]
 impl RetentionRepo for MemSystemTx {
-    async fn purge_outbox(
-        &mut self,
-        done_before: DateTime<Utc>,
-        dead_before: DateTime<Utc>,
-    ) -> Result<u64, StoreError> {
+    async fn purge_outbox(&mut self, done_before: UtcInstant, dead_before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_outbox", {
             let (done_before, dead_before) = (micros(done_before), micros(dead_before));
             let mut doomed: Vec<(TenantId, davhaven_domain::OutboxId)> = Vec::new();
@@ -586,10 +582,10 @@ impl RetentionRepo for MemSystemTx {
         })
     }
 
-    async fn prune_changes(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn prune_changes(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.prune_changes", {
             let before = micros(before);
-            let mut candidates: Vec<(DateTime<Utc>, TenantId, CollectionKind, Uuid, u64)> = Vec::new();
+            let mut candidates: Vec<(UtcInstant, TenantId, CollectionKind, Uuid, u64)> = Vec::new();
             for (tenant, entry) in &self.guard.tenants {
                 for ((kind, collection), entries) in entry.data.changes.iter() {
                     candidates.extend(
@@ -630,10 +626,10 @@ impl RetentionRepo for MemSystemTx {
         })
     }
 
-    async fn purge_audit(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_audit(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_audit", {
             let before = micros(before);
-            let mut doomed: Vec<(DateTime<Utc>, TenantId, Uuid)> = self
+            let mut doomed: Vec<(UtcInstant, TenantId, Uuid)> = self
                 .guard
                 .audit
                 .values()
@@ -650,16 +646,16 @@ impl RetentionRepo for MemSystemTx {
         })
     }
 
-    async fn oldest_audit_at(&mut self) -> Result<Option<DateTime<Utc>>, StoreError> {
+    async fn oldest_audit_at(&mut self) -> Result<Option<UtcInstant>, StoreError> {
         observed!("retention.oldest_audit_at", {
             Ok(self.guard.audit.values().map(|row| row.at).min())
         })
     }
 
-    async fn purge_deliveries(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_deliveries(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_deliveries", {
             let before = micros(before);
-            let mut doomed: Vec<(DateTime<Utc>, TenantId, davhaven_domain::DeliveryId)> = Vec::new();
+            let mut doomed: Vec<(UtcInstant, TenantId, davhaven_domain::DeliveryId)> = Vec::new();
             for (tenant, entry) in &self.guard.tenants {
                 for delivery in entry.data.deliveries.values() {
                     if delivery.created_at < before {
@@ -679,7 +675,7 @@ impl RetentionRepo for MemSystemTx {
         })
     }
 
-    async fn purge_inbox(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_inbox(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_inbox", {
             let before = micros(before);
             let now = self.now();
@@ -689,7 +685,7 @@ impl RetentionRepo for MemSystemTx {
                 davhaven_domain::InboxItemId,
                 ObjectUri,
                 bool,
-                DateTime<Utc>,
+                UtcInstant,
             )> = Vec::new();
             for (tenant, entry) in &self.guard.tenants {
                 for item in entry.data.inbox.values().filter(|item| item.created_at < before) {
@@ -764,7 +760,7 @@ impl RetentionRepo for MemSystemTx {
         })
     }
 
-    async fn purge_oauth_states(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_oauth_states(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_oauth_states", {
             let before = micros(before);
             let mut removed = 0_u64;
@@ -777,7 +773,7 @@ impl RetentionRepo for MemSystemTx {
         })
     }
 
-    async fn purge_rsvp_tokens(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_rsvp_tokens(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         observed!("retention.purge_rsvp_tokens", {
             let before = micros(before);
             let mut removed = 0_u64;
@@ -794,12 +790,12 @@ impl RetentionRepo for MemSystemTx {
 
     async fn due_principals(
         &mut self,
-        before: DateTime<Utc>,
+        before: UtcInstant,
         limit: u32,
     ) -> Result<Vec<(TenantId, PrincipalId)>, StoreError> {
         observed!("retention.due_principals", {
             let before = micros(before);
-            let mut due: Vec<(DateTime<Utc>, PrincipalId, TenantId)> = Vec::new();
+            let mut due: Vec<(UtcInstant, PrincipalId, TenantId)> = Vec::new();
             for (tenant, entry) in &self.guard.tenants {
                 for principal in entry.data.principals.values() {
                     if let Some(deleted_at) = principal.deleted_at
@@ -821,12 +817,12 @@ impl RetentionRepo for MemSystemTx {
 
     async fn due_calendars(
         &mut self,
-        before: DateTime<Utc>,
+        before: UtcInstant,
         limit: u32,
     ) -> Result<Vec<(TenantId, CalendarId)>, StoreError> {
         observed!("retention.due_calendars", {
             let before = micros(before);
-            let mut due: Vec<(DateTime<Utc>, CalendarId, TenantId)> = Vec::new();
+            let mut due: Vec<(UtcInstant, CalendarId, TenantId)> = Vec::new();
             for (tenant, entry) in &self.guard.tenants {
                 for calendar in entry.data.calendars.values() {
                     if let Some(deleted_at) = calendar.deleted_at

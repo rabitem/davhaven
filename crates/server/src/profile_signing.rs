@@ -27,8 +27,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use davhaven_crypto_local::profile::{CHECK_INTERVAL, Refresh, ReloadingProfileSigner};
+use davhaven_domain::time::UtcInstant;
 use davhaven_ports::{Clock, WorkReport, Worker};
 
 /// The gauge of the end of the validity of the certificate the profile signer uses (the `notAfter` of the first certificate of
@@ -44,7 +44,7 @@ pub const WORKER_NAME: &str = "profile_signing";
 
 /// The unix seconds of `time` as a gauge value: exact for every time before the year 2106, and saturating beyond (nobody reads
 /// a certificate that far out; see `gauge_value` of the outbox dispatcher for the same rule).
-fn unix_seconds(time: DateTime<Utc>) -> f64 {
+fn unix_seconds(time: UtcInstant) -> f64 {
     f64::from(u32::try_from(time.timestamp().max(0)).unwrap_or(u32::MAX))
 }
 
@@ -107,7 +107,7 @@ impl ProfileSigningWorker {
             Refresh::Reloaded { not_after, generation } => {
                 tracing::info!(
                     generation,
-                    not_after = not_after.map(|end| end.to_rfc3339()),
+                    not_after = not_after.map(davhaven_domain::time::UtcInstant::to_rfc3339),
                     "the profile signer picked up a renewed certificate"
                 );
                 WorkReport {

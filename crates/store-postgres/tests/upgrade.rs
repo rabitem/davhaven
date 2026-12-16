@@ -318,7 +318,7 @@ async fn read_dataset(db: &PgDatabase) {
     assert!(a.data.starts_with("BEGIN:VCALENDAR\r\n") && a.data.contains("UID:uid-a"));
     assert_eq!(a.size, 84);
     assert_eq!(
-        a.last_end.map(|end| end.to_rfc3339()).as_deref(),
+        a.last_end.map(davhaven_domain::time::UtcInstant::to_rfc3339).as_deref(),
         Some("2027-03-01T11:00:00+00:00")
     );
     assert_eq!(

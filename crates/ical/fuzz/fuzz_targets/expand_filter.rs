@@ -9,13 +9,13 @@ use davhaven_ical::filter::{CalendarFilter, CompFilter, TimeRange, matches};
 use davhaven_ical::freebusy::busy_periods;
 use davhaven_ical::projection::{ComponentSelection, Projection, project};
 use davhaven_ical::validate::parse_and_validate;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use libfuzzer_sys::fuzz_target;
 
-fn day(bytes: [u8; 4]) -> Option<DateTime<Utc>> {
+fn day(bytes: [u8; 4]) -> Option<UtcInstant> {
     // Days between 1970 and about 2100.
     let days = i64::from(u32::from_le_bytes(bytes) % 47_500);
-    DateTime::from_timestamp(days * 86_400, 0)
+    UtcInstant::from_timestamp(days * 86_400, 0)
 }
 
 fn filter(range: TimeRange) -> CalendarFilter {

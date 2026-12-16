@@ -38,7 +38,7 @@ async fn a_tenant_is_created_once_and_the_same_body_changes_nothing() {
     assert_eq!(first.value.settings, TenantSettings::default());
     assert_eq!(first.value.status, TenantStatus::Active);
 
-    world.clock.advance(chrono::Duration::minutes(5));
+    world.clock.advance(davhaven_testkit::time::SignedDuration::from_mins(5));
     let again = world
         .services
         .tenants

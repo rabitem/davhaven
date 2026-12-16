@@ -4,7 +4,7 @@
 //! writes the change-log row in the same savepoint.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CollectionKind, ETag, InboxItem, InboxItemId, Notification, NotificationId, NotificationKind, ObjectUri,
     PrincipalId, TenantId, Uid,
@@ -28,8 +28,10 @@ struct NotificationRow {
     #[sqlx(rename = "type")]
     kind: String,
     body_xml: String,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -184,7 +186,7 @@ impl NotificationRepo for PgTx {
                     .bind(notification.etag.as_str())
                     .bind(notification.kind.as_str())
                     .bind(&notification.body_xml)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -222,7 +224,7 @@ impl NotificationRepo for PgTx {
                     .bind(notification.etag.as_str())
                     .bind(notification.kind.as_str())
                     .bind(&notification.body_xml)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(expected_version)
                     .fetch_optional(&mut *conn)
                     .await
@@ -297,8 +299,10 @@ struct InboxRow {
     etag: String,
     data: String,
     quarantined: bool,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -416,7 +420,7 @@ impl InboxRepo for PgTx {
                     .bind(item.etag.as_str())
                     .bind(&item.data)
                     .bind(item.quarantined)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;

@@ -13,7 +13,7 @@ use davhaven_testkit::davhaven_domain::{
 };
 use davhaven_testkit::davhaven_ports::{AuthOutcome, Authenticated, PortError, RejectReason};
 use davhaven_testkit::davhaven_wire::{ApiTokenCreate, AppPasswordCreate, ClientConfigRequest, FeedTokenCreate};
-use chrono::Duration;
+use davhaven_testkit::time::SignedDuration as Duration;
 use uuid::Uuid;
 
 use super::support::{Fixture, Org, Person, World, fixture};
@@ -589,7 +589,7 @@ async fn mcp_tokens_need_an_expiry_within_the_configured_lifetime() {
     );
     assert_eq!(
         code(
-            &attempt(&[Scope::McpRead], Some(now - Duration::days(1)))
+            &attempt(&[Scope::McpRead], Some(now - davhaven_testkit::time::days(1)))
                 .await
                 .unwrap_err()
         ),
@@ -597,22 +597,22 @@ async fn mcp_tokens_need_an_expiry_within_the_configured_lifetime() {
     );
     assert_eq!(
         code(
-            &attempt(&[Scope::McpWrite], Some(now + Duration::days(91)))
+            &attempt(&[Scope::McpWrite], Some(now + davhaven_testkit::time::days(91)))
                 .await
                 .unwrap_err()
         ),
         Some(("/expires_at", "too-far")),
         "the default lifetime limit is 90 days"
     );
-    let ok = attempt(&[Scope::McpRead, Scope::EventsRead], Some(now + Duration::days(90)))
+    let ok = attempt(&[Scope::McpRead, Scope::EventsRead], Some(now + davhaven_testkit::time::days(90)))
         .await
         .unwrap();
-    assert_eq!(ok.token.expires_at, Some(now + Duration::days(90)));
+    assert_eq!(ok.token.expires_at, Some(now + davhaven_testkit::time::days(90)));
     // Tokens without MCP scopes may live forever, but never in the past.
     assert!(attempt(&[Scope::EventsRead], None).await.is_ok());
     assert_eq!(
         code(
-            &attempt(&[Scope::EventsRead], Some(now - Duration::seconds(1)))
+            &attempt(&[Scope::EventsRead], Some(now - Duration::from_secs(1)))
                 .await
                 .unwrap_err()
         ),
@@ -628,7 +628,7 @@ async fn mcp_tokens_need_an_expiry_within_the_configured_lifetime() {
         principal: Some(owner.name.clone()),
         label: "integration".to_owned(),
         scopes: ScopeSet::of(&[Scope::McpRead]),
-        expires_at: Some(strict.now() + Duration::days(8)),
+        expires_at: Some(strict.now() + davhaven_testkit::time::days(8)),
         allowed_origins: Vec::new(),
     };
     assert_eq!(
@@ -653,7 +653,7 @@ async fn mcp_tokens_are_only_minted_for_a_tenant_that_switched_mcp_on() {
         principal: Some(anna.name.clone()),
         label: "assistant".to_owned(),
         scopes: ScopeSet::of(scopes),
-        expires_at: Some(world.now() + Duration::days(30)),
+        expires_at: Some(world.now() + davhaven_testkit::time::days(30)),
         allowed_origins: Vec::new(),
     };
     for scopes in [
@@ -1688,7 +1688,7 @@ async fn a_minted_token_never_outlives_the_token_that_minted_it() {
             prefix: "abcdefghijkl".to_owned(),
             hash: hashed.hash,
             pepper_kid: hashed.pepper_kid,
-            expires_at: Some(now + Duration::days(2)),
+            expires_at: Some(now + davhaven_testkit::time::days(2)),
             created_by: None,
             allowed_origins: Vec::new(),
             last_used_at: None,
@@ -1714,23 +1714,23 @@ async fn a_minted_token_never_outlives_the_token_that_minted_it() {
     };
 
     // Asked to live longer, or forever, the token lives as long as its minter.
-    for requested in [Some(now + Duration::days(30)), None] {
+    for requested in [Some(now + davhaven_testkit::time::days(30)), None] {
         let created = world
             .services
             .credentials
             .create_api_token(&minter, mint(requested))
             .await
             .unwrap();
-        assert_eq!(created.token.expires_at, Some(now + Duration::days(2)), "{requested:?}");
+        assert_eq!(created.token.expires_at, Some(now + davhaven_testkit::time::days(2)), "{requested:?}");
     }
     // A shorter life is kept.
     let created = world
         .services
         .credentials
-        .create_api_token(&minter, mint(Some(now + Duration::days(1))))
+        .create_api_token(&minter, mint(Some(now + davhaven_testkit::time::days(1))))
         .await
         .unwrap();
-    assert_eq!(created.token.expires_at, Some(now + Duration::days(1)));
+    assert_eq!(created.token.expires_at, Some(now + davhaven_testkit::time::days(1)));
 }
 
 #[tokio::test]
@@ -1808,7 +1808,7 @@ async fn the_status_of_a_tenant_is_read_once_in_a_while_and_not_once_per_request
         "the tenant is remembered: no transaction for it"
     );
     // After the memory has expired the store is asked once more.
-    world.clock.advance(Duration::seconds(30));
+    world.clock.advance(Duration::from_secs(30));
     world.services.auth.authenticate(dav()).await.unwrap();
     assert_eq!(world.faults.begins(), begins + 1);
 }
@@ -1882,7 +1882,7 @@ async fn profiles_are_signed_when_the_deployment_has_a_certificate_and_are_plain
 struct BrokenSigner;
 
 impl davhaven_testkit::davhaven_ports::ProfileSigner for BrokenSigner {
-    fn sign(&self, _profile: &[u8], _signed_at: chrono::DateTime<chrono::Utc>) -> Result<Vec<u8>, PortError> {
+    fn sign(&self, _profile: &[u8], _signed_at: davhaven_testkit::time::UtcInstant) -> Result<Vec<u8>, PortError> {
         Err(PortError::internal("the key is gone"))
     }
 }

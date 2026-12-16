@@ -15,17 +15,15 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, TimeZone, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarId, CalendarUserAddress, ExternalPolicy, PrincipalId, TenantId, TenantSettings};
 use davhaven_ports::{BusyPeriod, FreeBusy, Invite, PolicyTenant, ResourceRequest, SchedulingPolicy};
 use uuid::Uuid;
 
 use crate::suite::{Checks, ContractReport, Suite};
 
-fn at(hour: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 5, 4, hour, 0, 0)
-        .single()
-        .unwrap_or(DateTime::UNIX_EPOCH)
+fn at(hour: u32) -> UtcInstant {
+    UtcInstant::from_fields(2027, 5, 4, hour, 0, 0).unwrap_or(UtcInstant::UNIX_EPOCH)
 }
 
 fn tenant(edit: impl FnOnce(&mut TenantSettings)) -> PolicyTenant {

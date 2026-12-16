@@ -36,7 +36,7 @@
 //! * [`PortErrorKind::Unavailable`] and [`PortErrorKind::Timeout`] are faults of the moment.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use secrecy::SecretString;
 use url::Url;
 
@@ -50,7 +50,7 @@ pub struct OAuthTokens {
     /// The refresh token, when the provider issues one.
     pub refresh_token: Option<SecretString>,
     /// When the access token expires.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<UtcInstant>,
     /// The scopes the provider granted, space separated.
     pub scope: Option<String>,
 }

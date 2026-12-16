@@ -14,12 +14,12 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::{DateTime, Duration, Utc};
+use davhaven_domain::time::{SignedDuration as Duration, UtcInstant};
 use davhaven_domain::{TenantId, TokenId};
 use davhaven_ports::{KeyPurpose, KeyRing, Signature};
 
 /// How long a form stays valid.
-pub(crate) const LIFETIME: Duration = Duration::hours(1);
+pub(crate) const LIFETIME: Duration = Duration::from_hours(1);
 
 /// The version tag of the format.
 const VERSION: &str = "v1";
@@ -30,7 +30,7 @@ fn signed(tenant: TenantId, token: TokenId, expires: i64) -> String {
 }
 
 /// Issues the token for the form of the RSVP link `token` at `now`.
-pub(crate) fn issue(keyring: &dyn KeyRing, tenant: TenantId, token: TokenId, now: DateTime<Utc>) -> String {
+pub(crate) fn issue(keyring: &dyn KeyRing, tenant: TenantId, token: TokenId, now: UtcInstant) -> String {
     let expires = (now + LIFETIME).timestamp();
     let signature = keyring.sign(KeyPurpose::Csrf, signed(tenant, token, expires).as_bytes());
     format!(
@@ -46,7 +46,7 @@ pub(crate) fn verify(
     tenant: TenantId,
     token: TokenId,
     presented: &str,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> bool {
     let mut parts = presented.split('.');
     let (Some(version), Some(kid), Some(expires), Some(mac), None) =
@@ -78,7 +78,7 @@ pub(crate) fn verify(
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_ports::testing::FixedKeyRing;
     use uuid::Uuid;
 
@@ -92,8 +92,8 @@ mod tests {
         TokenId::from_uuid(Uuid::from_u128(n))
     }
 
-    fn now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap()
+    fn now() -> UtcInstant {
+        UtcInstant::from_fields(2027, 3, 1, 9, 0, 0).unwrap()
     }
 
     #[test]
@@ -101,9 +101,15 @@ mod tests {
         let ring = FixedKeyRing::default();
         let csrf = issue(&ring, tenant(1), token(2), now());
         assert!(verify(&ring, tenant(1), token(2), &csrf, now()));
-        assert!(verify(&ring, tenant(1), token(2), &csrf, now() + Duration::minutes(59)));
+        assert!(verify(
+            &ring,
+            tenant(1),
+            token(2),
+            &csrf,
+            now() + Duration::from_mins(59)
+        ));
         assert!(
-            verify(&ring, tenant(1), token(2), &csrf, now() + Duration::hours(1)),
+            verify(&ring, tenant(1), token(2), &csrf, now() + Duration::from_hours(1)),
             "the last second of the hour still counts"
         );
         assert!(!verify(
@@ -111,7 +117,7 @@ mod tests {
             tenant(1),
             token(2),
             &csrf,
-            now() + Duration::hours(1) + Duration::seconds(1)
+            now() + Duration::from_hours(1) + Duration::from_secs(1)
         ));
     }
 
@@ -129,7 +135,7 @@ mod tests {
         let csrf = issue(&ring, tenant(1), token(2), now());
         let mut pieces: Vec<&str> = csrf.split('.').collect();
         // A later expiry with the old MAC.
-        let later = (now() + Duration::days(30)).timestamp().to_string();
+        let later = (now() + davhaven_domain::time::days(30)).timestamp().to_string();
         pieces[2] = &later;
         assert!(!verify(&ring, tenant(1), token(2), &pieces.join("."), now()));
         for bad in [

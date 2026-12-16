@@ -4,7 +4,7 @@
 //! `PUT /tenants/{tenant}/principals/{principal}/calendars/{calendar}`. Path segments are the immutable natural
 //! keys (the owner's principal name and the calendar slug); every view also carries the ids and the DAV URL.
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     BindingId, CalendarId, CalendarKind, CalendarSlug, ComponentKind, PrincipalId, PrincipalName, SyncToken,
 };
@@ -51,9 +51,11 @@ pub struct CalendarView {
     #[schema(value_type = String)]
     pub dav_url: Url,
     /// When the calendar was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
     /// When the calendar was last changed.
-    pub updated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: UtcInstant,
     /// The optimistic concurrency counter; the `ETag` is derived from it.
     pub version: i64,
 }
@@ -100,9 +102,11 @@ pub struct HomeBindingView {
     #[schema(value_type = String)]
     pub dav_url: Url,
     /// When the binding was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
     /// When the binding was last changed.
-    pub updated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: UtcInstant,
     /// The version counter of the binding; it grows with every change of the binding. A binding has no `ETag` of its own.
     pub version: i64,
 }
@@ -160,8 +164,8 @@ mod tests {
             components: vec![ComponentKind::Event],
             sync_token: SyncToken::new(uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2), 7),
             dav_url: Url::parse("https://cal.example.org/dav/calendars/acme/anna/work/").unwrap(),
-            created_at: DateTime::UNIX_EPOCH,
-            updated_at: DateTime::UNIX_EPOCH,
+            created_at: UtcInstant::UNIX_EPOCH,
+            updated_at: UtcInstant::UNIX_EPOCH,
             version: 4,
         };
         let json = serde_json::to_value(&view).unwrap();

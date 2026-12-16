@@ -1,6 +1,5 @@
 //! Free-busy, the scheduling outbox, the search for free slots and the scheduling inbox (PLAN 2.8, 2.6).
 
-use chrono::{DateTime, NaiveTime, TimeZone, Utc};
 use davhaven_testkit::davhaven_app::services::{
     BusyKind, BusyPeriod, FindSlotsRequest, FreeBusyRequest, FreeBusyTarget, RecipientResponse, ScheduleStatus,
     TimeRange,
@@ -11,15 +10,16 @@ use davhaven_testkit::davhaven_domain::{
 };
 use davhaven_testkit::davhaven_fixtures::event::{EventBuilder, When};
 use davhaven_testkit::davhaven_wire::mcp::WorkingHours;
+use davhaven_testkit::time::UtcInstant;
 
 use super::support::{Org, Person, World, meeting, property_in};
 
-fn at(hour: u32, minute: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 3, 10, hour, minute, 0).unwrap()
+fn at(hour: u32, minute: u32) -> UtcInstant {
+    UtcInstant::from_fields(2027, 3, 10, hour, minute, 0).unwrap()
 }
 
 fn day() -> TimeRange {
-    TimeRange::new(Some(at(0, 0)), Some(at(0, 0) + chrono::Duration::days(1)))
+    TimeRange::new(Some(at(0, 0)), Some(at(0, 0) + davhaven_testkit::time::days(1)))
 }
 
 fn address(text: &str) -> CalendarUserAddress {
@@ -271,7 +271,10 @@ async fn ranges_must_be_bounded_and_reasonable() {
         TimeRange::new(Some(at(0, 0)), None),
         TimeRange::new(None, Some(at(0, 0))),
         TimeRange::new(Some(at(5, 0)), Some(at(4, 0))),
-        TimeRange::new(Some(at(0, 0)), Some(Utc.with_ymd_and_hms(2040, 1, 1, 0, 0, 0).unwrap())),
+        TimeRange::new(
+            Some(at(0, 0)),
+            Some(UtcInstant::from_fields(2040, 1, 1, 0, 0, 0).unwrap()),
+        ),
     ] {
         let error = world
             .services
@@ -462,13 +465,13 @@ async fn free_slots_are_where_everybody_is_free() {
         .find_free_slots(&ctx, slots_request(vec![ben.address(), cara.address()], 60))
         .await
         .unwrap();
-    let starts: Vec<DateTime<Utc>> = found.slots.iter().map(|slot| slot.start).collect();
+    let starts: Vec<UtcInstant> = found.slots.iter().map(|slot| slot.start).collect();
     assert_eq!(starts, vec![at(8, 0), at(10, 0), at(12, 0), at(13, 0)]);
     assert!(
         found
             .slots
             .iter()
-            .all(|slot| slot.end - slot.start == chrono::Duration::hours(1))
+            .all(|slot| slot.end - slot.start == davhaven_testkit::time::SignedDuration::from_hours(1))
     );
     assert!(!found.truncated);
 
@@ -483,12 +486,12 @@ async fn free_slots_are_where_everybody_is_free() {
     // Working hours in a time zone: 09:00-17:00 in Berlin (UTC+1 on that day) is 08:00-16:00 UTC, clipped to the range.
     let mut working = slots_request(vec![ben.address()], 60);
     working.working_hours = Some(WorkingHours {
-        start: NaiveTime::from_hms_opt(11, 0, 0).unwrap(),
-        end: NaiveTime::from_hms_opt(13, 0, 0).unwrap(),
+        start: davhaven_testkit::time::hms(11, 0, 0).unwrap(),
+        end: davhaven_testkit::time::hms(13, 0, 0).unwrap(),
     });
     working.time_zone = Some(TimeZoneName::parse("Europe/Berlin").unwrap());
     let found = world.services.scheduling.find_free_slots(&ctx, working).await.unwrap();
-    let starts: Vec<DateTime<Utc>> = found.slots.iter().map(|slot| slot.start).collect();
+    let starts: Vec<UtcInstant> = found.slots.iter().map(|slot| slot.start).collect();
     assert_eq!(
         starts,
         vec![at(10, 0), at(11, 0)],

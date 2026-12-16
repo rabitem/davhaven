@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 
 use calcard::icalendar::{ICalendarRecurrenceRule, ICalendarValue};
-use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
+use davhaven_domain::time::{CivilTime, SignedDuration as TimeDelta, UtcInstant};
 use davhaven_domain::{ComponentKind, IcalLimits};
 
 use crate::calendar::{
@@ -78,20 +78,20 @@ const BUDGET_CHECK_INTERVAL: usize = 256;
 /// The timing facts of one `VTODO` instance, as RFC 4791 section 9.9 needs them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct TodoTimes {
-    pub(crate) dtstart: Option<DateTime<Utc>>,
-    pub(crate) due: Option<DateTime<Utc>>,
-    pub(crate) duration_end: Option<DateTime<Utc>>,
-    pub(crate) completed: Option<DateTime<Utc>>,
-    pub(crate) created: Option<DateTime<Utc>>,
+    pub(crate) dtstart: Option<UtcInstant>,
+    pub(crate) due: Option<UtcInstant>,
+    pub(crate) duration_end: Option<UtcInstant>,
+    pub(crate) completed: Option<UtcInstant>,
+    pub(crate) created: Option<UtcInstant>,
 }
 
 impl TodoTimes {
     /// RFC 4791 section 9.9: whether a to-do with these properties matches a time range.
     fn matches(&self, range: &TimeRange) -> bool {
-        let starts_by = |at: DateTime<Utc>| range.start.is_none_or(|start| start <= at);
-        let starts_before = |at: DateTime<Utc>| range.start.is_none_or(|start| start < at);
-        let ends_after = |at: DateTime<Utc>| range.end.is_none_or(|end| end > at);
-        let ends_at_or_after = |at: DateTime<Utc>| range.end.is_none_or(|end| end >= at);
+        let starts_by = |at: UtcInstant| range.start.is_none_or(|start| start <= at);
+        let starts_before = |at: UtcInstant| range.start.is_none_or(|start| start < at);
+        let ends_after = |at: UtcInstant| range.end.is_none_or(|end| end > at);
+        let ends_at_or_after = |at: UtcInstant| range.end.is_none_or(|end| end >= at);
         match (self.dtstart, self.duration_end, self.due, self.completed, self.created) {
             (Some(start), Some(finish), _, _, _) => {
                 starts_by(finish) && (ends_after(start) || ends_at_or_after(finish))
@@ -112,12 +112,12 @@ impl TodoTimes {
     }
 
     /// The representative start of the to-do.
-    fn start(&self) -> Option<DateTime<Utc>> {
+    fn start(&self) -> Option<UtcInstant> {
         self.dtstart.or(self.due).or(self.completed).or(self.created)
     }
 
     /// The representative end of the to-do.
-    fn end(&self) -> Option<DateTime<Utc>> {
+    fn end(&self) -> Option<UtcInstant> {
         self.due.or(self.duration_end).or_else(|| self.start())
     }
 }
@@ -151,9 +151,9 @@ pub(crate) struct Occurrence {
     /// The identity of the instance: its `RECURRENCE-ID` value.
     pub(crate) recurrence_id: Moment,
     /// The start of the instance.
-    pub(crate) start: DateTime<Utc>,
+    pub(crate) start: UtcInstant,
     /// The end of the instance (equal to the start for zero-length instances).
-    pub(crate) end: DateTime<Utc>,
+    pub(crate) end: UtcInstant,
     /// Whether the instance comes from an override component.
     pub(crate) is_override: bool,
     /// Whether the instance is an all-day instance.
@@ -179,12 +179,12 @@ impl Occurrence {
     }
 
     /// The start as the public instance reports it: for to-dos the representative date.
-    pub(crate) fn effective_start(&self) -> DateTime<Utc> {
+    pub(crate) fn effective_start(&self) -> UtcInstant {
         self.todo.as_ref().and_then(TodoTimes::start).unwrap_or(self.start)
     }
 
     /// The end as the public instance reports it.
-    pub(crate) fn effective_end(&self) -> DateTime<Utc> {
+    pub(crate) fn effective_end(&self) -> UtcInstant {
         self.todo.as_ref().and_then(TodoTimes::end).unwrap_or(self.end)
     }
 
@@ -214,14 +214,15 @@ impl Extent {
         matches!(self, Self::Exact(0))
     }
 
-    fn end(self, zone: &Zone, local: NaiveDateTime, start: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    fn end(self, zone: &Zone, local: CivilTime, start: UtcInstant) -> Option<UtcInstant> {
         match self {
             Self::Zero => Some(start),
-            Self::Exact(seconds) => start.checked_add_signed(TimeDelta::try_seconds(seconds)?),
-            Self::Days(days) => zone.local_to_utc(local.checked_add_signed(TimeDelta::try_days(days)?)?),
+            Self::Exact(seconds) => start.checked_add(davhaven_domain::time::try_seconds(seconds)?),
+            Self::Days(days) => zone.local_to_utc(local.checked_add(davhaven_domain::time::try_days(days)?).ok()?),
             Self::Length(length) => {
-                let moved = zone.local_to_utc(local.checked_add_signed(TimeDelta::try_days(length.days)?)?)?;
-                moved.checked_add_signed(TimeDelta::try_seconds(length.seconds)?)
+                let moved =
+                    zone.local_to_utc(local.checked_add(davhaven_domain::time::try_days(length.days)?).ok()?)?;
+                moved.checked_add(davhaven_domain::time::try_seconds(length.seconds)?)
             }
         }
     }
@@ -290,11 +291,11 @@ fn extent_of(node: &Node, start: &Moment, zones: &Zones) -> Result<(Extent, bool
         let extent = if start.is_date() && end.is_date() {
             // `DTEND` equal to `DTSTART` on dates would be an instant at midnight that a query for the day (which
             // starts at midnight) never finds; clients mean the day, as for an all-day event without an end.
-            Extent::Days(end.date().signed_duration_since(start.date()).num_days().max(1))
+            Extent::Days((end.date().duration_since(start.date()).as_hours() / 24).max(1))
         } else {
             let from = zones.to_utc(start).ok_or_else(out_of_range)?;
             let to = zones.to_utc(&end).ok_or_else(out_of_range)?;
-            Extent::Exact(to.signed_duration_since(from).num_seconds())
+            Extent::Exact(to.duration_since(from).as_secs())
         };
         return Ok((extent, true));
     }
@@ -362,9 +363,9 @@ impl<'a> OverrideInfo<'a> {
 /// A generated instance of a series before overrides are applied.
 #[derive(Debug, Clone)]
 struct Candidate {
-    local: NaiveDateTime,
+    local: CivilTime,
     /// An explicit end (`RDATE` periods).
-    end: Option<DateTime<Utc>>,
+    end: Option<UtcInstant>,
 }
 
 fn key_of(moment: &Moment, zones: &Zones, all_day: bool) -> Option<RidKey> {
@@ -375,7 +376,7 @@ fn key_of(moment: &Moment, zones: &Zones, all_day: bool) -> Option<RidKey> {
     }
 }
 
-fn key_hits(key: RidKey, instant: DateTime<Utc>, local: NaiveDateTime, all_day: bool) -> bool {
+fn key_hits(key: RidKey, instant: UtcInstant, local: CivilTime, all_day: bool) -> bool {
     match key {
         RidKey::Date(date) => local.date() == date,
         RidKey::Instant(at) => !all_day && at == instant,
@@ -383,7 +384,7 @@ fn key_hits(key: RidKey, instant: DateTime<Utc>, local: NaiveDateTime, all_day: 
 }
 
 /// Whether a set of exclusion keys contains the instance.
-fn excluded(keys: &HashSet<RidKey>, instant: DateTime<Utc>, local: NaiveDateTime, all_day: bool) -> bool {
+fn excluded(keys: &HashSet<RidKey>, instant: UtcInstant, local: CivilTime, all_day: bool) -> bool {
     if all_day {
         keys.contains(&RidKey::Date(local.date()))
     } else {
@@ -447,11 +448,11 @@ impl<'a> Engine<'a> {
     /// The instant after which no instance can overlap the range: generation stops there. It never lies beyond
     /// the latest date the server accepts (`max_year`), so that the cost of a read cannot exceed the dry run
     /// of the write that stored the object.
-    fn horizon(&self, range: &TimeRange) -> Option<DateTime<Utc>> {
+    fn horizon(&self, range: &TimeRange) -> Option<UtcInstant> {
         let wanted = range.end.or_else(|| {
             let start = range.start?;
-            let date = add_years(start.date_naive(), self.limits.max_time_range_years);
-            Some(date.and_time(start.time()).and_utc())
+            let date = add_years(start.civil().date(), self.limits.max_time_range_years);
+            UtcInstant::from_utc(date.to_datetime(start.civil().time()))
         });
         match (wanted, self.limits.max_date_time()) {
             (Some(wanted), Some(ceiling)) => Some(wanted.min(ceiling)),
@@ -537,7 +538,7 @@ impl<'a> Engine<'a> {
         &mut self,
         master: Comp<'_>,
         overrides: &[Comp<'_>],
-        horizon: Option<DateTime<Utc>>,
+        horizon: Option<UtcInstant>,
         range: &TimeRange,
         sink: &mut Sink<'_>,
     ) -> Result<Flow, IcalError> {
@@ -559,7 +560,7 @@ impl<'a> Engine<'a> {
         for comp in overrides {
             infos.push(OverrideInfo::of(*comp, self.zones)?);
         }
-        let mut reshapes: Vec<(DateTime<Utc>, TimeDelta, usize)> = Vec::new();
+        let mut reshapes: Vec<(UtcInstant, TimeDelta, usize)> = Vec::new();
         for (position, info) in infos.iter().enumerate() {
             if let Some(key) = key_of(&info.rid, self.zones, all_day) {
                 candidates.retain(|instant, candidate| !key_hits(key, *instant, candidate.local, all_day));
@@ -570,7 +571,7 @@ impl<'a> Engine<'a> {
                     info.series.start.as_ref().and_then(|start| self.zones.to_utc(start)),
                 )
             {
-                reshapes.push((at, own.signed_duration_since(at), position));
+                reshapes.push((at, own.duration_since(at), position));
             }
             if let Some(occurrence) = self.override_occurrence(info, Some(&series))?
                 && emit(range, occurrence, sink)? == Flow::Stop
@@ -602,9 +603,9 @@ impl<'a> Engine<'a> {
     fn candidates(
         &mut self,
         base: &Base<'_, '_>,
-        horizon: Option<DateTime<Utc>>,
-    ) -> Result<BTreeMap<DateTime<Utc>, Candidate>, IcalError> {
-        let mut found: BTreeMap<DateTime<Utc>, Candidate> = BTreeMap::new();
+        horizon: Option<UtcInstant>,
+    ) -> Result<BTreeMap<UtcInstant, Candidate>, IcalError> {
+        let mut found: BTreeMap<UtcInstant, Candidate> = BTreeMap::new();
         let first = self.zones.to_utc(base.start).ok_or_else(out_of_range)?;
         found.insert(
             first,
@@ -620,7 +621,7 @@ impl<'a> Engine<'a> {
         Ok(found)
     }
 
-    fn add_rdates(&self, base: &Base<'_, '_>, found: &mut BTreeMap<DateTime<Utc>, Candidate>) {
+    fn add_rdates(&self, base: &Base<'_, '_>, found: &mut BTreeMap<UtcInstant, Candidate>) {
         for entry in base.series.comp.node.all(&Prop::Rdate) {
             let (moments, _) = entry_moments(entry);
             for moment in moments {
@@ -651,8 +652,8 @@ impl<'a> Engine<'a> {
         &mut self,
         base: &Base<'_, '_>,
         rule: &ICalendarRecurrenceRule,
-        horizon: Option<DateTime<Utc>>,
-        found: &mut BTreeMap<DateTime<Utc>, Candidate>,
+        horizon: Option<UtcInstant>,
+        found: &mut BTreeMap<UtcInstant, Candidate>,
     ) -> Result<(), IcalError> {
         if is_sub_hourly(rule) {
             return Err(IcalError::Limit(LimitKind::SubDailyFrequency));
@@ -684,12 +685,7 @@ impl<'a> Engine<'a> {
         Ok(())
     }
 
-    fn plain(
-        &self,
-        base: &Base<'_, '_>,
-        instant: DateTime<Utc>,
-        candidate: &Candidate,
-    ) -> Result<Occurrence, IcalError> {
+    fn plain(&self, base: &Base<'_, '_>, instant: UtcInstant, candidate: &Candidate) -> Result<Occurrence, IcalError> {
         let end = match candidate.end {
             Some(end) => end,
             None => base
@@ -720,10 +716,10 @@ impl<'a> Engine<'a> {
         base: &Base<'_, '_>,
         info: &OverrideInfo<'_>,
         shift: TimeDelta,
-        instant: DateTime<Utc>,
+        instant: UtcInstant,
         candidate: &Candidate,
     ) -> Result<Occurrence, IcalError> {
-        let moved = instant.checked_add_signed(shift).ok_or_else(out_of_range)?;
+        let moved = instant.checked_add(shift).ok_or_else(out_of_range)?;
         let local = base.zone.utc_to_local(moved);
         let extent = if info.series.has_own_extent {
             info.series.extent
@@ -771,7 +767,7 @@ impl<'a> Engine<'a> {
         }))
     }
 
-    fn todo_times(&self, comp: &Comp<'_>, start: DateTime<Utc>, end: DateTime<Utc>) -> Option<TodoTimes> {
+    fn todo_times(&self, comp: &Comp<'_>, start: UtcInstant, end: UtcInstant) -> Option<TodoTimes> {
         if comp.kind != ComponentKind::Todo {
             return None;
         }
@@ -795,7 +791,7 @@ impl<'a> Engine<'a> {
 #[cfg(test)]
 mod tests {
     use calcard::{Entry, Parser};
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
@@ -807,8 +803,8 @@ mod tests {
         Node::from_calendar(&calendar).unwrap()
     }
 
-    fn at(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, hour, minute, 0).unwrap()
+    fn at(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> UtcInstant {
+        UtcInstant::from_fields(year, month, day, hour, minute, 0).unwrap()
     }
 
     fn expand_with(text: &str, range: &TimeRange, limits: &IcalLimits) -> Result<Vec<Occurrence>, IcalError> {
@@ -826,7 +822,7 @@ mod tests {
         format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:u\r\n{body}END:VEVENT\r\nEND:VCALENDAR\r\n")
     }
 
-    fn window(start: DateTime<Utc>, end: DateTime<Utc>) -> TimeRange {
+    fn window(start: UtcInstant, end: UtcInstant) -> TimeRange {
         TimeRange::new(Some(start), Some(end))
     }
 
@@ -849,7 +845,7 @@ mod tests {
              RRULE:FREQ=WEEKLY;COUNT=4\r\nEXDATE;TZID=Europe/Berlin:20270308T100000\r\n",
         );
         let found = expand(&text, &window(at(2027, 1, 1, 0, 0), at(2027, 12, 31, 0, 0))).unwrap();
-        let starts: Vec<DateTime<Utc>> = found.iter().map(|o| o.start).collect();
+        let starts: Vec<UtcInstant> = found.iter().map(|o| o.start).collect();
         assert_eq!(
             starts,
             vec![at(2027, 3, 1, 9, 0), at(2027, 3, 15, 9, 0), at(2027, 3, 22, 9, 0)]
@@ -864,7 +860,7 @@ mod tests {
     #[test]
     fn an_override_replaces_the_instance_it_names() {
         let found = expand(WITH_OVERRIDE, &window(at(2027, 3, 1, 0, 0), at(2027, 3, 10, 0, 0))).unwrap();
-        let summary: Vec<(DateTime<Utc>, bool)> = found.iter().map(|o| (o.start, o.is_override)).collect();
+        let summary: Vec<(UtcInstant, bool)> = found.iter().map(|o| (o.start, o.is_override)).collect();
         assert_eq!(
             summary,
             vec![
@@ -902,7 +898,7 @@ mod tests {
             BEGIN:VEVENT\r\nUID:u\r\nRECURRENCE-ID;RANGE=THISANDFUTURE:20270302T100000Z\r\nDTSTART:20270302T120000Z\r\nDTEND:20270302T140000Z\r\nEND:VEVENT\r\n\
             END:VCALENDAR\r\n";
         let found = expand(text, &window(at(2027, 3, 1, 0, 0), at(2027, 3, 10, 0, 0))).unwrap();
-        let shape: Vec<(DateTime<Utc>, DateTime<Utc>)> = found.iter().map(|o| (o.start, o.end)).collect();
+        let shape: Vec<(UtcInstant, UtcInstant)> = found.iter().map(|o| (o.start, o.end)).collect();
         assert_eq!(
             shape,
             vec![
@@ -921,7 +917,7 @@ mod tests {
             BEGIN:VEVENT\r\nUID:u\r\nRECURRENCE-ID;RANGE=THISANDFUTURE:20270302T100000Z\r\nDTSTART:20270302T120000Z\r\nEND:VEVENT\r\n\
             END:VCALENDAR\r\n";
         let found = expand(text, &window(at(2027, 3, 1, 0, 0), at(2027, 3, 10, 0, 0))).unwrap();
-        let shape: Vec<(DateTime<Utc>, DateTime<Utc>, bool)> =
+        let shape: Vec<(UtcInstant, UtcInstant, bool)> =
             found.iter().map(|o| (o.start, o.end, o.is_override)).collect();
         assert_eq!(
             shape,
@@ -940,7 +936,7 @@ mod tests {
             BEGIN:VEVENT\r\nUID:u\r\nRECURRENCE-ID:20270302T100000Z\r\nDTSTART:20270302T150000Z\r\nDTEND:20270302T160000Z\r\nEND:VEVENT\r\n\
             END:VCALENDAR\r\n";
         let found = expand(text, &window(at(2027, 3, 1, 0, 0), at(2027, 3, 10, 0, 0))).unwrap();
-        let shape: Vec<(DateTime<Utc>, DateTime<Utc>, bool)> =
+        let shape: Vec<(UtcInstant, UtcInstant, bool)> =
             found.iter().map(|o| (o.start, o.end, o.is_override)).collect();
         assert_eq!(shape, vec![(at(2027, 3, 2, 15, 0), at(2027, 3, 2, 16, 0), true)]);
         let elsewhere = expand(text, &window(at(2027, 3, 2, 10, 0), at(2027, 3, 2, 11, 0))).unwrap();
@@ -953,7 +949,10 @@ mod tests {
         let found = expand(&text, &window(at(2027, 2, 1, 0, 0), at(2027, 4, 1, 0, 0))).unwrap();
         assert_eq!(found.len(), 2);
         assert!(found.iter().all(|o| o.all_day));
-        assert_eq!(found[0].end.signed_duration_since(found[0].start), TimeDelta::days(1));
+        assert_eq!(
+            found[0].end.duration_since(found[0].start),
+            davhaven_domain::time::days(1)
+        );
     }
 
     #[test]
@@ -963,7 +962,7 @@ mod tests {
              RDATE;VALUE=PERIOD:20270307T100000Z/20270307T130000Z\r\n",
         );
         let found = expand(&text, &window(at(2027, 3, 1, 0, 0), at(2027, 3, 10, 0, 0))).unwrap();
-        let shape: Vec<(DateTime<Utc>, DateTime<Utc>)> = found.iter().map(|o| (o.start, o.end)).collect();
+        let shape: Vec<(UtcInstant, UtcInstant)> = found.iter().map(|o| (o.start, o.end)).collect();
         assert_eq!(
             shape,
             vec![
@@ -980,7 +979,7 @@ mod tests {
             "DTSTART;TZID=Europe/Berlin:20270327T100000\r\nDTEND;TZID=Europe/Berlin:20270327T110000\r\nRRULE:FREQ=DAILY;COUNT=3\r\n",
         );
         let found = expand(&text, &window(at(2027, 3, 1, 0, 0), at(2027, 4, 1, 0, 0))).unwrap();
-        let starts: Vec<DateTime<Utc>> = found.iter().map(|o| o.start).collect();
+        let starts: Vec<UtcInstant> = found.iter().map(|o| o.start).collect();
         // 10:00 CET (09:00Z) on the 27th, 10:00 CEST (08:00Z) from the 28th on.
         assert_eq!(
             starts,
