@@ -73,18 +73,20 @@ impl Event {
 #[derive(Debug, Clone, Copy)]
 enum When {
     Date(CivilDate),
-    Instant(UtcInstant),
+    Instant { at: UtcInstant, leap_second: bool },
 }
 
 fn when(moment: &Moment) -> Option<When> {
     if let Some(date) = moment.date.as_deref() {
         return CivilDate::strptime("%Y-%m-%d", date).ok().map(When::Date);
     }
-    moment
-        .date_time
-        .as_deref()
-        .and_then(|text| UtcInstant::parse(text).ok())
-        .map(When::Instant)
+    let text = moment.date_time.as_deref()?;
+    // Jiff maps :60 to :59. Use the preceding second for the offset lookup,
+    // but keep the leap-second marker on the imported calendar property.
+    Some(When::Instant {
+        at: UtcInstant::parse(text).ok()?,
+        leap_second: text.get(17..19) == Some("60"),
+    })
 }
 
 /// Whether a zone is UTC under another name, which is written as `Z` instead of a `TZID`.
@@ -100,14 +102,14 @@ fn is_utc(zone: &str) -> bool {
 fn date_property(name: &str, when: When, zone: Option<&TimeZone>) -> String {
     match when {
         When::Date(date) => format!("{name};VALUE=DATE:{}", date.strftime("%Y%m%d")),
-        When::Instant(instant) => {
+        When::Instant { at, leap_second } => {
+            let pattern = if leap_second { "%Y%m%dT%H%M60" } else { "%Y%m%dT%H%M%S" };
             if let Some(zone) = zone
                 && let Some(tzid) = zone.iana_name()
             {
-                let local = zone.to_datetime(instant.0);
-                return format!("{name};TZID={tzid}:{}", local.strftime("%Y%m%dT%H%M%S"));
+                return format!("{name};TZID={tzid}:{}", zone.to_datetime(at.0).strftime(pattern));
             }
-            format!("{name}:{}", instant.strftime("%Y%m%dT%H%M%SZ"))
+            format!("{name}:{}Z", at.strftime(pattern))
         }
     }
 }
@@ -236,7 +238,7 @@ fn times(ics: &mut Ics, event: &Event, zone: Option<&TimeZone>) -> Option<()> {
                 ics.line(&date_property("DTEND", When::Date(next), zone));
             }
         }
-        (None, When::Instant(_)) => {}
+        (None, When::Instant { .. }) => {}
     }
     Some(())
 }
@@ -661,6 +663,12 @@ mod tests {
                 "recurrence":["RRULE:FREQ=DAILY;COUNT=3"]}]"#,
         );
         assert!(ics.contains("DTSTART;TZID=US/Eastern:20161231T185960\r\n"), "{ics}");
+    }
+
+    #[test]
+    fn leap_second_in_an_offset_timestamp_keeps_the_correct_utc_day() {
+        let ics = only(r#"[{"id":"u","start":{"dateTime":"2017-01-01T05:29:60+05:30"}}]"#);
+        assert!(ics.contains("DTSTART:20161231T235960Z\r\n"), "{ics}");
     }
 
     #[test]
