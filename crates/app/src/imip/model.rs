@@ -22,7 +22,7 @@
 //! }
 //! ```
 
-use chrono::{Duration, NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{Duration, NaiveDate, NaiveDateTime};
 use davhaven_domain::{EventData, EventTime, TimeZoneName};
 use serde_json::{Value, json};
 
@@ -166,10 +166,7 @@ fn wall_clock(time: &EventTime, display_zone: TimeZoneName) -> Option<(NaiveDate
         EventTime::Date(date) => date.and_hms_opt(0, 0, 0).map(|local| (local, None)),
         EventTime::Floating(local) => Some((*local, None)),
         EventTime::Zoned { local, zone } => Some((*local, Some(zone.as_str().to_owned()))),
-        EventTime::Utc(instant) => Some((
-            instant.with_timezone(&display_zone.tz()).naive_local(),
-            Some(display_zone.as_str().to_owned()),
-        )),
+        EventTime::Utc(instant) => Some((display_zone.to_local(*instant)?, Some(display_zone.as_str().to_owned()))),
     }
 }
 
@@ -184,14 +181,14 @@ fn timed_end(event: &EventData, start: &EventTime, display_zone: TimeZoneName) -
     let by = Duration::try_seconds(seconds)?;
     match start {
         EventTime::Zoned { local, zone } => {
-            let begin = zone.tz().from_local_datetime(local).earliest()?;
+            let begin = zone.resolve_local(*local)?;
             let finish = begin.checked_add_signed(by)?;
-            Some(moment(finish.naive_local(), Some(zone.as_str())))
+            Some(moment(zone.to_local(finish)?, Some(zone.as_str())))
         }
         EventTime::Floating(local) => Some(moment(local.checked_add_signed(by)?, None)),
         EventTime::Utc(instant) => {
-            let finish = instant.checked_add_signed(by)?.with_timezone(&display_zone.tz());
-            Some(moment(finish.naive_local(), Some(display_zone.as_str())))
+            let finish = display_zone.to_local(instant.checked_add_signed(by)?)?;
+            Some(moment(finish, Some(display_zone.as_str())))
         }
         EventTime::Date(_) => None,
     }

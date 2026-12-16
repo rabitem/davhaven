@@ -186,8 +186,10 @@ impl Zone {
                 (Some(rules), Ok(instant)) => rules.to_offset(instant).seconds(),
                 // Keep accepting legacy names and instants outside Jiff's range during the migration.
                 _ => DateTime::from_timestamp(utc, 0).map_or(0, |instant| {
-                    name.tz()
-                        .offset_from_utc_datetime(&instant.naive_utc())
+                    let Ok(zone) = name.as_str().parse::<CalendarTz>() else {
+                        return 0;
+                    };
+                    zone.offset_from_utc_datetime(&instant.naive_utc())
                         .fix()
                         .local_minus_utc()
                 }),

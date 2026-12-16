@@ -10,10 +10,15 @@ use core::str::FromStr;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono_tz::Tz;
+use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
+use jiff::{
+    Timestamp,
+    tz::{AmbiguousOffset, TimeZoneDatabase},
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
+use std::sync::LazyLock;
 use uuid::Uuid;
 
 use crate::ids::CalendarId;
@@ -552,7 +557,9 @@ impl Locale {
 /// before they reach this type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, JsonSchema)]
 #[schemars(with = "String")]
-pub struct TimeZoneName(Tz);
+pub struct TimeZoneName(&'static str);
+
+static ZONES: LazyLock<TimeZoneDatabase> = LazyLock::new(TimeZoneDatabase::bundled);
 
 impl TimeZoneName {
     /// Looks the name up in the time zone database.
@@ -561,25 +568,45 @@ impl TimeZoneName {
     ///
     /// Returns a [`KeyError`] for names that are not in the database.
     pub fn parse(input: &str) -> Result<Self, KeyError> {
-        input
-            .parse::<Tz>()
-            .map(Self)
-            .map_err(|_| KeyError::new("time zone", "is not an IANA time zone name"))
+        jiff_tzdb::get(input)
+            // IANA ships Factory as a placeholder for unconfigured systems.
+            .filter(|(name, _)| *name == input && *name != "Factory")
+            .map(|(name, _)| Self(name))
+            .ok_or_else(|| KeyError::new("time zone", "is not an IANA time zone name"))
     }
 
     /// Coordinated Universal Time.
     pub const fn utc() -> Self {
-        Self(Tz::UTC)
+        Self("UTC")
     }
 
-    /// The canonical name.
-    pub fn as_str(&self) -> &'static str {
-        self.0.name()
-    }
-
-    /// The zone for use with `chrono`.
-    pub const fn tz(self) -> Tz {
+    /// The exact spelling of the IANA name, including aliases.
+    pub const fn as_str(&self) -> &'static str {
         self.0
+    }
+
+    /// Local time for an instant, or `None` if it is outside the bundled rules' range.
+    pub fn to_local(self, instant: DateTime<Utc>) -> Option<NaiveDateTime> {
+        let rules = ZONES.get(self.0).ok()?;
+        let at = Timestamp::from_second(instant.timestamp()).ok()?;
+        let offset = rules.to_offset(at).seconds();
+        instant
+            .naive_utc()
+            .checked_add_signed(TimeDelta::try_seconds(i64::from(offset))?)
+    }
+
+    /// Resolve a civil time, skipping gaps and choosing the earlier instant in a fold.
+    /// Preserve subsecond precision when subtracting the chosen offset.
+    pub fn resolve_local(self, local: NaiveDateTime) -> Option<DateTime<Utc>> {
+        let rules = ZONES.get(self.0).ok()?;
+        let wall = Timestamp::from_second(local.and_utc().timestamp()).ok()?;
+        let civil = jiff::tz::TimeZone::UTC.to_datetime(wall);
+        let mapping = rules.to_ambiguous_timestamp(civil);
+        if matches!(mapping.offset(), AmbiguousOffset::Gap { .. }) {
+            return None;
+        }
+        let seconds = mapping.earlier().ok()?.as_second();
+        DateTime::from_timestamp(seconds, local.and_utc().timestamp_subsec_nanos())
     }
 }
 
@@ -1036,6 +1063,30 @@ mod tests {
     }
 
     #[test]
+    fn bundled_names_preserve_their_spelling_and_resolve_on_both_sides_of_the_year() {
+        for name in jiff_tzdb::available().filter(|name| *name != "Factory") {
+            let zone = TimeZoneName::parse(name).unwrap();
+            assert_eq!(zone.as_str(), name);
+            for timestamp in ["2026-01-15T12:00:00Z", "2026-07-15T12:00:00Z"] {
+                let instant = timestamp.parse().unwrap();
+                let local = zone.to_local(instant).unwrap();
+                assert_eq!(zone.resolve_local(local), Some(instant), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn new_york_rejects_gaps_and_chooses_the_first_occurrence_in_a_fold() {
+        let zone = TimeZoneName::parse("US/Eastern").unwrap();
+        assert_eq!(zone.as_str(), "US/Eastern");
+        assert_eq!(zone.resolve_local("2026-03-08T02:30:00".parse().unwrap()), None);
+        let local = "2026-11-01T01:30:00.123456789".parse().unwrap();
+        let first = "2026-11-01T05:30:00.123456789Z".parse().unwrap();
+        assert_eq!(zone.resolve_local(local), Some(first));
+        assert_eq!(zone.to_local(first), Some(local));
+    }
+
+    #[test]
     fn time_zone_names_come_from_the_database() {
         assert_eq!(TimeZoneName::parse("Europe/Berlin").unwrap().as_str(), "Europe/Berlin");
         assert_eq!(TimeZoneName::parse("UTC").unwrap(), TimeZoneName::utc());
@@ -1043,6 +1094,7 @@ mod tests {
         for bad in [
             "",
             "Europe/Atlantis",
+            "Factory",
             "europe/berlin",
             "W. Europe Standard Time",
             "CET\n",
@@ -1050,7 +1102,9 @@ mod tests {
             rejects::<TimeZoneName>(bad);
         }
         let zone: TimeZoneName = accepts("America/New_York");
-        assert_eq!(zone.tz(), Tz::America__New_York);
+        assert_eq!(zone.as_str(), "America/New_York");
+        let instant: DateTime<Utc> = "2026-07-01T12:00:00Z".parse().unwrap();
+        assert_eq!(zone.to_local(instant).unwrap().to_string(), "2026-07-01 08:00:00");
         assert_eq!(serde_json::to_string(&zone).unwrap(), "\"America/New_York\"");
         assert_eq!(
             serde_json::from_str::<TimeZoneName>("\"America/New_York\"").unwrap(),

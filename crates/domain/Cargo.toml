@@ -12,7 +12,8 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 chrono.workspace = true
-chrono-tz.workspace = true
+jiff.workspace = true
+jiff-tzdb.workspace = true
 percent-encoding.workspace = true
 schemars.workspace = true
 serde.workspace = true

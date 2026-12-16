@@ -16,7 +16,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Utc, Weekday};
-use chrono_tz::Tz;
+// Keep the recurrence oracle independent from the bundled Jiff implementation.
+use calcard::common::timezone::Tz;
 use davhaven_domain::IcalLimits;
 use davhaven_ical::expand::{Instance, expand};
 use davhaven_ical::filter::{CalendarFilter, CompFilter, TimeRange, matches};

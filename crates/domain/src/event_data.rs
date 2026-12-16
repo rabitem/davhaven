@@ -20,7 +20,7 @@
 use core::fmt;
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use schemars::JsonSchema;
 use serde::de::Error as _;
 use serde::ser::SerializeMap;
@@ -144,15 +144,10 @@ impl EventTime {
     /// `floating_zone`; a wall-clock time that does not exist (spring-forward gap) yields `None`, an ambiguous
     /// one (fall-back overlap) the earlier instant.
     pub fn to_utc(&self, floating_zone: TimeZoneName) -> Option<DateTime<Utc>> {
-        let resolve = |local: &NaiveDateTime, zone: TimeZoneName| match zone.tz().from_local_datetime(local) {
-            LocalResult::Single(instant) => Some(instant.with_timezone(&Utc)),
-            LocalResult::Ambiguous(earlier, _) => Some(earlier.with_timezone(&Utc)),
-            LocalResult::None => None,
-        };
         match self {
-            Self::Date(date) => resolve(&date.and_hms_opt(0, 0, 0)?, floating_zone),
-            Self::Floating(local) => resolve(local, floating_zone),
-            Self::Zoned { local, zone } => resolve(local, *zone),
+            Self::Date(date) => floating_zone.resolve_local(date.and_hms_opt(0, 0, 0)?),
+            Self::Floating(local) => floating_zone.resolve_local(*local),
+            Self::Zoned { local, zone } => zone.resolve_local(*local),
             Self::Utc(instant) => Some(*instant),
         }
     }
@@ -887,6 +882,7 @@ impl fmt::Display for EventTime {
 #[cfg(test)]
 mod tests {
     use chrono::NaiveTime;
+    use chrono::TimeZone;
 
     use super::*;
 

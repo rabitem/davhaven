@@ -318,18 +318,14 @@ pub(crate) fn working_windows(
     if until <= from {
         return Vec::new();
     }
-    let tz = zone.tz();
-    let first = range.0.with_timezone(&tz).date_naive();
-    let last = range.1.with_timezone(&tz).date_naive();
+    let (Some(first), Some(last)) = (zone.to_local(range.0), zone.to_local(range.1)) else {
+        return Vec::new();
+    };
+    let (first, last) = (first.date(), last.date());
     let mut windows = Vec::new();
     let mut day = first.pred_opt().unwrap_or(first);
     while day <= last {
-        let local = |time: NaiveTime| {
-            use chrono::TimeZone as _;
-            tz.from_local_datetime(&day.and_time(time))
-                .earliest()
-                .map(|at| at.with_timezone(&Utc))
-        };
+        let local = |time: NaiveTime| zone.resolve_local(day.and_time(time));
         if let (Some(start), Some(end)) = (local(from), local(until)) {
             let start = start.max(range.0);
             let end = end.min(range.1);

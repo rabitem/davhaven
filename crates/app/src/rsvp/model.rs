@@ -6,7 +6,7 @@
 //! the other attendees, never an e-mail address. Optional parts are always present and `null` when absent, so the
 //! templates can test them under strict undefined behavior.
 
-use chrono::{Duration, NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{Duration, NaiveDate, NaiveDateTime};
 use davhaven_domain::{EventData, EventTime, PartStat, TimeZoneName};
 use serde_json::{Value, json};
 
@@ -58,10 +58,7 @@ fn wall_clock(time: &EventTime, zone: TimeZoneName) -> Option<(NaiveDateTime, Op
         EventTime::Date(date) => date.and_hms_opt(0, 0, 0).map(|local| (local, None)),
         EventTime::Floating(local) => Some((*local, None)),
         EventTime::Zoned { local, zone } => Some((*local, Some(zone.as_str().to_owned()))),
-        EventTime::Utc(instant) => Some((
-            instant.with_timezone(&zone.tz()).naive_local(),
-            Some(zone.as_str().to_owned()),
-        )),
+        EventTime::Utc(instant) => Some((zone.to_local(*instant)?, Some(zone.as_str().to_owned()))),
     }
 }
 
@@ -74,14 +71,14 @@ fn timed_end(event: &EventData, start: &EventTime, zone: TimeZoneName) -> Option
     let by = Duration::try_seconds(event.duration.as_ref()?.seconds())?;
     match start {
         EventTime::Zoned { local, zone: own } => {
-            let begin = own.tz().from_local_datetime(local).earliest()?;
+            let begin = own.resolve_local(*local)?;
             let finish = begin.checked_add_signed(by)?;
-            Some(moment(finish.naive_local(), Some(own.as_str())))
+            Some(moment(own.to_local(finish)?, Some(own.as_str())))
         }
         EventTime::Floating(local) => Some(moment(local.checked_add_signed(by)?, None)),
         EventTime::Utc(instant) => {
-            let finish = instant.checked_add_signed(by)?.with_timezone(&zone.tz());
-            Some(moment(finish.naive_local(), Some(zone.as_str())))
+            let finish = zone.to_local(instant.checked_add_signed(by)?)?;
+            Some(moment(finish, Some(zone.as_str())))
         }
         EventTime::Date(_) => None,
     }
@@ -165,6 +162,7 @@ impl Invitation<'_> {
 
 #[cfg(test)]
 mod tests {
+    use chrono::TimeZone;
     use davhaven_domain::EventDuration;
 
     use super::*;
