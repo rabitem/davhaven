@@ -10,6 +10,8 @@ change the configuration, the database schema or the wire formats.
 
 - PostgreSQL runtime pool metrics: sampled in-use connections and cancellation-safe pending acquisitions, including
   readiness and role checks, with a Grafana panel and operations guidance.
+- Provider account API views include the last successful pull, next recorded due time and machine-readable error code,
+  with operations guidance for retries, disabled accounts and reconnection.
 
 ## [0.1.0] - 2026-11-01
 
