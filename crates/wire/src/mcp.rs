@@ -17,7 +17,7 @@
 //!   `_meta["davhaven/problem"]` ([`PROBLEM_META_KEY`]). A failed result carries no `structuredContent`: a client
 //!   validates that against the tool's `outputSchema`, which a problem document does not satisfy.
 
-use chrono::{DateTime, NaiveTime, Utc};
+use davhaven_domain::time::{UtcInstant, WallTime};
 use davhaven_domain::{
     Access, CalendarId, CalendarKind, CalendarUserAddress, Classification, ETag, EventData, EventDuration, EventStatus,
     EventTime, ExternalKey, ObjectId, PartStat, Recurrence, Scope, TimeZoneName, Transparency, Uid,
@@ -333,9 +333,11 @@ pub struct ListEventsInput {
     #[schema(value_type = Option<Uuid>)]
     pub calendar_id: Option<CalendarId>,
     /// The start of the range (inclusive).
-    pub start: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub start: UtcInstant,
     /// The end of the range (exclusive); at most `mcp.max_range_days` after `start`.
-    pub end: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub end: UtcInstant,
     /// The most events to return (at most 200).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
@@ -398,10 +400,12 @@ pub struct SearchEventsInput {
     pub calendar_id: Option<CalendarId>,
     /// The start of the range (inclusive); defaults to now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub start: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub start: Option<UtcInstant>,
     /// The end of the range (exclusive); at most `mcp.max_range_days` after `start`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub end: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub end: Option<UtcInstant>,
     /// The most events to return (at most 200).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
@@ -429,9 +433,11 @@ pub enum McpBusyKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, ToSchema)]
 pub struct McpPeriod {
     /// The start of the period.
-    pub start: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub start: UtcInstant,
     /// The end of the period.
-    pub end: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub end: UtcInstant,
     /// How busy the period is.
     pub kind: McpBusyKind,
 }
@@ -443,9 +449,11 @@ pub struct FreeBusyInput {
     /// The people to look up, as e-mail addresses or `mailto:` addresses of principals in the same tenant.
     pub addresses: Vec<String>,
     /// The start of the range (inclusive).
-    pub start: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub start: UtcInstant,
     /// The end of the range (exclusive); at most `mcp.max_range_days` after `start`.
-    pub end: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub end: UtcInstant,
 }
 
 /// The busy periods of one person.
@@ -472,10 +480,10 @@ pub struct FreeBusyOutput {
 pub struct WorkingHours {
     /// The start of the working day in the given time zone, for example `09:00:00`.
     #[schema(value_type = String)]
-    pub start: NaiveTime,
+    pub start: WallTime,
     /// The end of the working day in the given time zone, for example `17:00:00`.
     #[schema(value_type = String)]
-    pub end: NaiveTime,
+    pub end: WallTime,
 }
 
 /// The input of `find_free_slots`.
@@ -485,9 +493,11 @@ pub struct FindFreeSlotsInput {
     /// The people who must all be free, as e-mail addresses of principals in the same tenant.
     pub addresses: Vec<String>,
     /// The start of the search range (inclusive).
-    pub start: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub start: UtcInstant,
     /// The end of the search range (exclusive); at most `mcp.max_range_days` after `start`.
-    pub end: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub end: UtcInstant,
     /// The length of the slot in minutes (1 to 1440).
     pub duration_minutes: u32,
     /// The most slots to return (at most 50).
@@ -506,9 +516,11 @@ pub struct FindFreeSlotsInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, ToSchema)]
 pub struct McpSlot {
     /// The start of the slot.
-    pub start: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub start: UtcInstant,
     /// The end of the slot.
-    pub end: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub end: UtcInstant,
 }
 
 /// The output of `find_free_slots`.

@@ -40,7 +40,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarPart, CalendarUserAddress, DomainName, Email, ExtraHeader, HeaderName, HeaderText, ItipMethod,
     MailAttachment, Mailbox, MediaType, MessageId, OutgoingMail, PartStat, Tenant,
@@ -81,7 +81,7 @@ const MAX_HEADER_CHARS: usize = 200;
 const MAX_NAME_CHARS: usize = 80;
 
 /// How long a mail may be held back by the rate limit or the breaker before holds count as failures.
-const MAX_HOLD_AGE: chrono::Duration = chrono::Duration::days(7);
+const MAX_HOLD_AGE: davhaven_domain::time::SignedDuration = davhaven_domain::time::days(7);
 
 /// The share of the outbox lease that one send may take: the dispatcher cancels a handler after 80 % of the lease,
 /// so the send has to end earlier and report its own timeout (which counts towards the circuit breaker).
@@ -512,7 +512,7 @@ impl ImipHandler {
         }
     }
 
-    async fn after_failure(&self, error: &PortError, now: DateTime<Utc>) -> Refusal {
+    async fn after_failure(&self, error: &PortError, now: UtcInstant) -> Refusal {
         let deps = self.core.deps();
         match error.kind {
             // The relay answered: it works, the mail is the problem.

@@ -7,9 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{TimeDelta, TimeZone as _};
 use davhaven_crypto_local::config::ProfileSigningConfig;
 use davhaven_crypto_local::testing::{Identity, KeyKind, identity_ending};
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use davhaven_ports::ProfileSigner as _;
 use davhaven_ports::testing::ManualClock;
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
@@ -21,17 +21,17 @@ use crate::registry::registry;
 
 const PROFILE: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>";
 
-fn at(year: i32, month: u32, day: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(year, month, day, 0, 0, 0).unwrap()
+fn at(year: i32, month: u32, day: u32) -> UtcInstant {
+    UtcInstant::from_fields(year, month, day, 0, 0, 0).unwrap()
 }
 
 /// The moment the tests start: after the certificates were issued, before every one of them ends.
-fn start() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 1, 12, 10, 0, 0).unwrap()
+fn start() -> UtcInstant {
+    UtcInstant::from_fields(2027, 1, 12, 10, 0, 0).unwrap()
 }
 
 fn minute() -> TimeDelta {
-    TimeDelta::minutes(1)
+    TimeDelta::from_mins(1)
 }
 
 /// The value of the gauge of the certificate, if the recorder has the series.

@@ -1,8 +1,8 @@
 //! The reading tools: `list_calendars`, `list_events`, `get_event` and `search_events`.
 
-use chrono::{DateTime, Duration, Utc};
 use davhaven_app::AppResult;
 use davhaven_app::services::{CalendarRef, EventSearch, ObjectSelector, PageRequest};
+use davhaven_domain::time::UtcInstant;
 use davhaven_wire::mcp::{
     GetEventInput, GetEventOutput, ListCalendarsInput, ListCalendarsOutput, ListEventsInput, ListEventsOutput,
     SearchEventsInput,
@@ -85,8 +85,8 @@ pub(super) async fn search_events(
     let start = input.start.unwrap_or_else(|| caller.services.now());
     let end = input.end.unwrap_or_else(|| {
         start
-            .checked_add_signed(Duration::days(i64::from(max_days)))
-            .unwrap_or(DateTime::<Utc>::MAX_UTC)
+            .checked_add(davhaven_domain::time::days(i64::from(max_days)))
+            .unwrap_or(UtcInstant::MAX)
     });
     let range = input::time_range(start, end, max_days)?;
     let search = EventSearch {

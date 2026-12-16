@@ -60,7 +60,7 @@ pub(crate) fn busy_form(data: EventData, object: ObjectId) -> EventData {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
+
     use davhaven_domain::{
         CalendarUserAddress, EventAttendee, EventOrganizer, EventStatus, EventTime, Recurrence, RecurrenceRule,
     };
@@ -78,7 +78,7 @@ mod tests {
             summary: Some("Therapy".to_owned()),
             description: Some("Private".to_owned()),
             location: Some("Room 1".to_owned()),
-            start: Some(EventTime::Date(NaiveDate::from_ymd_opt(2027, 3, 1).unwrap())),
+            start: Some(EventTime::Date(davhaven_domain::time::date(2027, 3, 1).unwrap())),
             status: Some(EventStatus::Confirmed),
             class,
             organizer: Some(EventOrganizer {

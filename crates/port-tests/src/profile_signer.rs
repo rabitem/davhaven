@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, TimeZone as _, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_ports::{PortErrorKind, ProfileSigner};
 
 use crate::suite::{Checks, ContractReport, Suite};
@@ -17,10 +17,8 @@ const FIRST: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=
 const SECOND: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>PayloadType</key>\
     <string>Configuration</string><key>PayloadVersion</key><integer>2</integer></dict></plist>";
 
-fn moment() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 1, 12, 10, 0, 0)
-        .single()
-        .unwrap_or(DateTime::UNIX_EPOCH)
+fn moment() -> UtcInstant {
+    UtcInstant::from_fields(2027, 1, 12, 10, 0, 0).unwrap_or(UtcInstant::UNIX_EPOCH)
 }
 
 /// Whether `signed` contains `profile` as it is.
@@ -98,7 +96,7 @@ mod tests {
     struct Forgetful;
 
     impl ProfileSigner for Forgetful {
-        fn sign(&self, _profile: &[u8], _signed_at: DateTime<Utc>) -> Result<Vec<u8>, PortError> {
+        fn sign(&self, _profile: &[u8], _signed_at: UtcInstant) -> Result<Vec<u8>, PortError> {
             Ok(b"signature only".to_vec())
         }
     }

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use chrono::{Duration, TimeZone, Utc};
+use davhaven_domain::time::{SignedDuration as Duration, UtcInstant};
 use davhaven_domain::{PrincipalKind, TenantId};
 use davhaven_ports::testing::{FaultyDatabase, ManualClock, SeqIds};
 use davhaven_ports::{Database, StoreError, TxMode};
@@ -27,8 +27,8 @@ fn tenant(n: u128, slug: &str) -> davhaven_domain::Tenant {
         login_domain: None,
         status: davhaven_domain::TenantStatus::Active,
         settings: davhaven_domain::TenantSettings::default(),
-        created_at: chrono::DateTime::UNIX_EPOCH,
-        updated_at: chrono::DateTime::UNIX_EPOCH,
+        created_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
+        updated_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
         version: 1,
     }
 }
@@ -51,15 +51,15 @@ fn principal(n: u128, name: &str, tenant: TenantId) -> davhaven_domain::Principa
         status: davhaven_domain::PrincipalStatus::Active,
         deleted_at: None,
         credential_generation: 0,
-        created_at: chrono::DateTime::UNIX_EPOCH,
-        updated_at: chrono::DateTime::UNIX_EPOCH,
+        created_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
+        updated_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
         version: 1,
     }
 }
 
 #[tokio::test]
 async fn stamps_come_from_the_injected_clock() {
-    let start = Utc.with_ymd_and_hms(2031, 5, 6, 7, 8, 9).unwrap();
+    let start = UtcInstant::from_fields(2031, 5, 6, 7, 8, 9).unwrap();
     let clock = ManualClock::new(start);
     let db = MemoryDatabase::new(Arc::new(clock.clone()), Arc::new(SeqIds::new()));
     let mut system = db.begin_system().await.unwrap();
@@ -68,16 +68,16 @@ async fn stamps_come_from_the_injected_clock() {
     assert_eq!(created.created_at, start);
     assert_eq!(created.updated_at, start);
 
-    clock.advance(Duration::hours(3));
+    clock.advance(Duration::from_hours(3));
     let mut system = db.begin_system().await.unwrap();
     let updated = system.tenants().update(created.clone(), created.version).await.unwrap();
     assert_eq!(updated.created_at, start);
-    assert_eq!(updated.updated_at, start + Duration::hours(3));
+    assert_eq!(updated.updated_at, start + Duration::from_hours(3));
 }
 
 #[tokio::test]
 async fn nanoseconds_of_the_clock_are_truncated_to_microseconds() {
-    let start = Utc.with_ymd_and_hms(2031, 5, 6, 7, 8, 9).unwrap() + Duration::nanoseconds(123_456_789);
+    let start = UtcInstant::from_fields(2031, 5, 6, 7, 8, 9).unwrap() + Duration::from_nanos(123_456_789);
     let db = MemoryDatabase::new(Arc::new(ManualClock::new(start)), Arc::new(SeqIds::new()));
     let mut system = db.begin_system().await.unwrap();
     let created = system.tenants().create(tenant(1, "acme")).await.unwrap();

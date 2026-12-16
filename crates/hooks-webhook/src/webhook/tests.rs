@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use chrono::Duration as ChronoDuration;
 use davhaven_domain::events::CalendarPayload;
+use davhaven_domain::time::SignedDuration as Elapsed;
 use davhaven_domain::{CalendarId, CalendarKind, PrincipalId, WebhookId, WebhookSubscription};
 use davhaven_ports::OutboundResponse;
 use davhaven_ports::testing::ManualClock;
@@ -69,7 +69,7 @@ fn delivery(clock: &ManualClock) -> WebhookDelivery {
     }
 }
 
-fn record(created_at: DateTime<Utc>) -> OutboxRecord {
+fn record(created_at: UtcInstant) -> OutboxRecord {
     OutboxRecord {
         id: OutboxId::from_uuid(Uuid::from_u128(0xd1)),
         tenant_id: tenant(),
@@ -94,16 +94,16 @@ fn answer(status: u16) -> OutboundResponse {
     }
 }
 
-fn classified(result: Result<OutboundResponse, PortError>, age: ChronoDuration) -> Outcome {
+fn classified(result: Result<OutboundResponse, PortError>, age: Elapsed) -> Outcome {
     let created = davhaven_ports::Clock::now(&ManualClock::default());
-    WebhookHandler::classify(result, &record(created), created + age, ChronoDuration::hours(24))
+    WebhookHandler::classify(result, &record(created), created + age, Elapsed::from_hours(24))
 }
 
 #[test]
 fn a_success_status_is_a_delivery_whatever_it_is() {
     for status in [200, 201, 202, 204, 299] {
         assert_eq!(
-            classified(Ok(answer(status)), ChronoDuration::zero()),
+            classified(Ok(answer(status)), Elapsed::ZERO),
             Outcome::Delivered { status },
             "{status}"
         );
@@ -114,7 +114,7 @@ fn a_success_status_is_a_delivery_whatever_it_is() {
 fn every_other_status_is_a_failed_attempt_that_is_retried_inside_the_window() {
     for status in [301, 302, 400, 401, 403, 404, 408, 409, 429, 500, 502, 503, 504] {
         assert_eq!(
-            classified(Ok(answer(status)), ChronoDuration::hours(23)),
+            classified(Ok(answer(status)), Elapsed::from_hours(23)),
             Outcome::Failed {
                 status: Some(status),
                 error: format!("HTTP {status}")
@@ -127,7 +127,7 @@ fn every_other_status_is_a_failed_attempt_that_is_retried_inside_the_window() {
 #[test]
 fn a_failed_attempt_after_the_window_ends_the_delivery_and_counts_against_the_receiver() {
     assert_eq!(
-        classified(Ok(answer(503)), ChronoDuration::hours(24)),
+        classified(Ok(answer(503)), Elapsed::from_hours(24)),
         Outcome::Dead {
             status: Some(503),
             error: "the retry window ended (HTTP 503)".to_owned(),
@@ -136,7 +136,7 @@ fn a_failed_attempt_after_the_window_ends_the_delivery_and_counts_against_the_re
         }
     );
     assert_eq!(
-        classified(Err(PortError::timeout("slow")), ChronoDuration::hours(25)),
+        classified(Err(PortError::timeout("slow")), Elapsed::from_hours(25)),
         Outcome::Dead {
             status: None,
             error: "the retry window ended (the request failed (timeout))".to_owned(),
@@ -149,7 +149,7 @@ fn a_failed_attempt_after_the_window_ends_the_delivery_and_counts_against_the_re
 #[test]
 fn gone_disables_the_subscription_at_once() {
     assert_eq!(
-        classified(Ok(answer(410)), ChronoDuration::zero()),
+        classified(Ok(answer(410)), Elapsed::ZERO),
         Outcome::Dead {
             status: Some(410),
             error: "the receiver answered 410 Gone".to_owned(),
@@ -176,7 +176,7 @@ fn network_failures_are_named_by_kind_and_never_by_their_text() {
         ),
     ] {
         assert_eq!(
-            classified(Err(error), ChronoDuration::zero()),
+            classified(Err(error), Elapsed::ZERO),
             Outcome::Failed {
                 status: None,
                 error: expected.to_owned()
@@ -188,7 +188,7 @@ fn network_failures_are_named_by_kind_and_never_by_their_text() {
 #[test]
 fn the_egress_policy_and_unusable_requests_are_dead_at_once() {
     assert_eq!(
-        classified(Err(PortError::rejected("10.0.0.7")), ChronoDuration::zero()),
+        classified(Err(PortError::rejected("10.0.0.7")), Elapsed::ZERO),
         Outcome::Dead {
             status: None,
             error: "the egress policy refused the request".to_owned(),
@@ -199,7 +199,7 @@ fn the_egress_policy_and_unusable_requests_are_dead_at_once() {
     );
     for error in [PortError::invalid("method"), PortError::unsupported()] {
         assert_eq!(
-            classified(Err(error), ChronoDuration::zero()),
+            classified(Err(error), Elapsed::ZERO),
             Outcome::Dead {
                 status: None,
                 error: "the request cannot be sent".to_owned(),
@@ -312,8 +312,8 @@ fn the_retry_window_is_measured_from_the_creation_of_the_record() {
     .unwrap();
     let created = davhaven_ports::Clock::now(&ports.clock);
     assert!(!handler.window_ended(&record(created)));
-    ports.clock.advance(ChronoDuration::minutes(59));
+    ports.clock.advance(Elapsed::from_mins(59));
     assert!(!handler.window_ended(&record(created)));
-    ports.clock.advance(ChronoDuration::minutes(1));
+    ports.clock.advance(Elapsed::from_mins(1));
     assert!(handler.window_ended(&record(created)));
 }

@@ -40,9 +40,9 @@ mod flow;
 pub(crate) mod tokens;
 
 use async_trait::async_trait;
-use chrono::TimeDelta;
 use davhaven_domain::audit::ExternalAccountAudit;
 use davhaven_domain::events::CalendarPayload;
+use davhaven_domain::time::SignedDuration as TimeDelta;
 use davhaven_domain::{
     AdminOperation, AuditEvent, Calendar, CalendarKind, CalendarSlug, ComponentKind, ErrorKind, EventPayload,
     EventType, ExternalAccount, ExternalAccountId, ExternalAccountStatus, Principal, PrincipalId, PrincipalKind,
@@ -68,7 +68,7 @@ use crate::wiring::AppCore;
 pub const KNOWN_PROVIDERS: [&str; 2] = ["google", "microsoft"];
 
 /// How long a state is valid: the time the person has at the consent screen.
-const STATE_TTL: TimeDelta = TimeDelta::minutes(10);
+const STATE_TTL: TimeDelta = TimeDelta::from_mins(10);
 
 /// The listing name that binds cursors to the list of accounts.
 const LISTING: &str = "external-accounts";

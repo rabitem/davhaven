@@ -8,7 +8,7 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use chrono::{DateTime, TimeZone as _, Utc};
+use davhaven_domain::time::UtcInstant;
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _, RSA_PKCS1_SHA256, RsaKeyPair};
 
@@ -118,10 +118,8 @@ fn name(common_name: &str) -> Vec<u8> {
 
 /// The end of the validity of the certificates that [`identity`] makes: the first of January 2036.
 #[must_use]
-pub fn default_not_after() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2036, 1, 1, 0, 0, 0)
-        .single()
-        .unwrap_or(DateTime::UNIX_EPOCH)
+pub fn default_not_after() -> UtcInstant {
+    UtcInstant::from_fields(2036, 1, 1, 0, 0, 0).unwrap_or(UtcInstant::UNIX_EPOCH)
 }
 
 /// A self-signed certificate (valid from 2026 until `end`, the content of a `UTCTime`) for `public_key` that `sign` signs.
@@ -174,11 +172,11 @@ pub fn identity(kind: KeyKind, common_name: &str) -> Result<Identity, &'static s
 /// # Errors
 ///
 /// A short reason when the key cannot be made or used (never in practice).
-pub fn identity_ending(kind: KeyKind, common_name: &str, not_after: DateTime<Utc>) -> Result<Identity, &'static str> {
+pub fn identity_ending(kind: KeyKind, common_name: &str, not_after: UtcInstant) -> Result<Identity, &'static str> {
     identity_with_end(
         kind,
         common_name,
-        not_after.format("%y%m%d%H%M%SZ").to_string().as_bytes(),
+        not_after.strftime("%y%m%d%H%M%SZ").to_string().as_bytes(),
     )
 }
 

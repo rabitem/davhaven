@@ -17,9 +17,6 @@ cargo-fuzz = true
 [dependencies]
 davhaven-domain = { path = "../../domain" }
 davhaven-ical = { path = ".." }
-# `chrono` is pinned like the workspace pins it: the targets build `DateTime<Utc>` values for the crate under test,
-# so a version that drifts from `[workspace.dependencies]` fails the `cargo check` of this package.
-chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
 libfuzzer-sys = "=0.4.13"
 
 [workspace]

@@ -1,7 +1,7 @@
 //! The pure parts of the RSVP link: the derivation of a token and the bounds of its validity. Minting, reusing and
 //! replacing tokens run against the in-memory store in `davhaven-it` (`rsvp_links`).
 
-use chrono::TimeZone;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{Classification, ComponentKind, ContentHash, ETag, ObjectId, ObjectUri, PrincipalId, Uid};
 use davhaven_ports::testing::FixedKeyRing;
 use uuid::Uuid;
@@ -17,8 +17,8 @@ fn token_id(n: u128) -> TokenId {
 }
 
 /// An invitation that ends at `last_end`.
-fn object(last_end: Option<DateTime<Utc>>) -> StoredObject {
-    let at = Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap();
+fn object(last_end: Option<UtcInstant>) -> StoredObject {
+    let at = UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap();
     StoredObject {
         id: ObjectId::from_uuid(Uuid::from_u128(1)),
         tenant_id: tenant(1),
@@ -122,8 +122,8 @@ fn the_secret_is_not_the_prefix() {
 
 #[test]
 fn links_expire_a_week_after_the_event_and_never_after_a_year() {
-    let now = Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap();
-    let days = |n: i64| now + Duration::days(n);
+    let now = UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap();
+    let days = |n: i64| now + davhaven_domain::time::days(n);
     let mut object = object(None);
 
     object.last_end = Some(days(10));
@@ -134,14 +134,14 @@ fn links_expire_a_week_after_the_event_and_never_after_a_year() {
     assert_eq!(expiry(&object, now), days(365), "capped at a year");
     object.last_end = Some(days(-40));
     assert_eq!(expiry(&object, now), days(7), "a past event leaves a week to answer");
-    object.last_end = Some(Utc.with_ymd_and_hms(2000, 1, 1, 0, 0, 0).unwrap());
+    object.last_end = Some(UtcInstant::from_fields(2000, 1, 1, 0, 0, 0).unwrap());
     assert_eq!(expiry(&object, now), days(7));
 }
 
 #[test]
 fn the_bound_a_token_is_measured_against_does_not_move_with_the_clock() {
-    let created = Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap();
-    let days = |n: i64| created + Duration::days(n);
+    let created = UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap();
+    let days = |n: i64| created + davhaven_domain::time::days(n);
     let mut object = object(None);
     for (last_end, expected) in [
         (Some(days(10)), days(17)),

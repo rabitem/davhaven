@@ -61,19 +61,19 @@ tower = { version = "=0.5.3", features = ["limit", "load-shed", "timeout", "util
 tower-http = { version = "=0.7.1", features = ["catch-panic", "cors", "limit", "request-id", "sensitive-headers", "set-header", "timeout", "trace", "util"] }
 
 # Serialization, schemas and contracts.
-schemars = { version = "=1.2.3", features = ["chrono04", "url2", "uuid1"] }
+schemars = { version = "=1.2.3", features = ["jiff02", "url2", "uuid1"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde-saphyr = "=2.2.0"
 serde_json = "=1.0.157"
 toml = "=1.2.0"
-utoipa = { version = "=6.0.0", features = ["chrono", "macros", "uuid"] }
+utoipa = { version = "=6.0.0", features = ["macros", "uuid"] }
 utoipa-axum = "=0.3.0"
 
 # Protocols and formats.
 base64 = "=0.23.1"
-calcard = { version = "=0.3.14", default-features = false }
-chrono = { version = "=0.4.45", default-features = false, features = ["clock", "serde", "std"] }
-chrono-tz = { version = "=0.10.4", features = ["serde"] }
+calcard = { package = "calcard-next", version = "=3.0.1", default-features = false }
+jiff-tzdb = "=0.1.10"
+jiff = { version = "=0.2.46", default-features = false, features = ["std", "serde", "tzdb-bundle-always"] }
 humantime-serde = "=1.1.1"
 ipnet = { version = "=2.12.3", features = ["serde"] }
 lettre = { version = "=0.11.26", default-features = false, features = ["builder"] }
@@ -88,7 +88,7 @@ uuid = { version = "=1.29.3", features = ["serde", "v5", "v7"] }
 # Storage, mail and outbound HTTP. TLS is rustls with the ring provider only (R11).
 reqwest = { version = "=0.13.5", default-features = false, features = ["http2", "rustls-no-provider"] }
 rustls = { version = "=0.23.47", default-features = false, features = ["logging", "ring", "std", "tls12"] }
-sqlx = { version = "=0.9.1", default-features = false, features = ["chrono", "derive", "json", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "uuid"] }
+sqlx = { version = "=0.9.1", default-features = false, features = ["derive", "json", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "uuid"] }
 
 # Security.
 argon2 = "=0.6.0"

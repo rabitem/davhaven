@@ -1,7 +1,7 @@
 //! Subscription feeds (iCalendar over HTTPS, full or busy-only).
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{ETag, EventDuration, RequestContext};
 
 use crate::error::AppResult;
@@ -23,7 +23,7 @@ pub struct FeedBody {
     /// The calendar name (`X-WR-CALNAME`).
     pub calendar_name: String,
     /// When the newest included object last changed.
-    pub last_modified: Option<DateTime<Utc>>,
+    pub last_modified: Option<UtcInstant>,
     /// The refresh interval advertised to subscribers (`feeds.refresh_interval`).
     pub refresh_interval: EventDuration,
 }

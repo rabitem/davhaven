@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarUserAddress, EventTime, IcalLimits, ItipMethod, PartStat};
 use davhaven_ical::IcalError;
 use davhaven_ical::ParsedCalendar;
@@ -59,7 +59,7 @@ pub(crate) struct BuildJob {
     /// The recipients.
     pub(crate) recipients: Vec<BuildRecipient>,
     /// The `DTSTAMP` of the messages.
-    pub(crate) now: DateTime<Utc>,
+    pub(crate) now: UtcInstant,
     /// The organizer, as the copy names them.
     pub(crate) organizer: CalendarUserAddress,
     /// The person who writes for the organizer (a colleague with write access to the organizer's calendar): the

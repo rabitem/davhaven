@@ -289,7 +289,7 @@ pub fn parse_free_busy_query(root: &Element) -> Result<TimeRange, EdgeProblem> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
+    use davhaven_domain::time::UtcInstant;
     use davhaven_http::problem::ProblemCode;
 
     use super::*;
@@ -334,8 +334,8 @@ mod tests {
         assert_eq!(
             event.time_range,
             Some(TimeRange::new(
-                Some(Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()),
-                Some(Utc.with_ymd_and_hms(2026, 2, 1, 0, 0, 0).unwrap())
+                Some(UtcInstant::from_fields(2026, 1, 1, 0, 0, 0).unwrap()),
+                Some(UtcInstant::from_fields(2026, 2, 1, 0, 0, 0).unwrap())
             ))
         );
         let summary = &event.prop_filters[0];

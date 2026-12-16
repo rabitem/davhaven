@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     AccessFacts, Binding, BindingFact, BindingId, Calendar, CalendarId, CalendarKind, CalendarSlug, CollectionKind,
     ComponentKind, Grant, GrantAccess, GrantFact, GrantId, GrantSource, GrantStatus, PrincipalId, PrincipalKind,
@@ -39,9 +39,12 @@ pub(super) struct CalendarRow {
     sync_seq: i64,
     sync_min_seq: i64,
     sync_epoch: Uuid,
-    deleted_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    deleted_at: Option<UtcInstant>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -381,7 +384,7 @@ impl CalendarRepo for PgTx {
                     .bind(component_tokens(&calendar.components))
                     .bind(calendar.timezone_ics.as_deref())
                     .bind(calendar.sync_epoch)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -413,7 +416,7 @@ impl CalendarRepo for PgTx {
                     .bind(calendar.sort_order)
                     .bind(component_tokens(&calendar.components))
                     .bind(calendar.timezone_ics.as_deref())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(expected_version)
                     .fetch_optional(&mut *conn)
                     .await
@@ -448,7 +451,7 @@ impl CalendarRepo for PgTx {
                     )
                     .bind(tenant)
                     .bind(id.as_uuid())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(expected_version)
                     .fetch_optional(&mut *conn)
                     .await
@@ -589,7 +592,7 @@ impl CalendarRepo for PgTx {
                     )
                     .bind(tenant)
                     .bind(id.as_uuid())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .execute(&mut *conn)
                     .await
                     .db()?;
@@ -614,8 +617,10 @@ struct BindingRow {
     sort_order: Option<i32>,
     schedule_transp: Option<String>,
     hidden: bool,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -818,7 +823,7 @@ impl BindingRepo for PgTx {
                     .bind(binding.sort_order)
                     .bind(binding.schedule_transp.map(Transparency::as_ical))
                     .bind(binding.hidden)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -858,7 +863,7 @@ impl BindingRepo for PgTx {
                     .bind(binding.sort_order)
                     .bind(binding.schedule_transp.map(Transparency::as_ical))
                     .bind(binding.hidden)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(expected_version)
                     .fetch_optional(&mut *conn)
                     .await
@@ -1154,8 +1159,10 @@ struct GrantRow {
     invite_uid: Option<String>,
     summary: Option<String>,
     common_name: Option<String>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -1328,7 +1335,7 @@ impl GrantRepo for PgTx {
                     .bind(grant.invite_uid.as_ref().map(Uid::as_str))
                     .bind(grant.summary.as_deref())
                     .bind(grant.common_name.as_deref())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -1360,7 +1367,7 @@ impl GrantRepo for PgTx {
                     .bind(grant.invite_uid.as_ref().map(Uid::as_str))
                     .bind(grant.summary.as_deref())
                     .bind(grant.common_name.as_deref())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .bind(expected_version)
                     .fetch_optional(&mut *conn)
                     .await

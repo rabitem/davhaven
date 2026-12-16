@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use calcard::icalendar::{
     ICalendarEntry, ICalendarPeriod, ICalendarRecurrenceRule, ICalendarValue, ICalendarValueType,
 };
-use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
+use davhaven_domain::time::{CivilTime, SignedDuration as TimeDelta, UtcInstant};
 use davhaven_domain::{EventData, EventTime, IcalLimits, Uid};
 
 use super::instances::{invalid, master_index, moment_like, names_instance, override_from_master, override_index};
@@ -75,7 +75,7 @@ pub fn merge_event_split(
         return Err(invalid("the continuation of a series needs a UID of its own"));
     }
     let root = &existing.root;
-    let zones = Zones::for_tree(root, Zone::from_tz(context.default_zone.tz()));
+    let zones = Zones::for_tree(root, Zone::from_name(context.default_zone));
     let rid = Moment::from_event_time(rid_time);
     let master = master_index(root).ok_or_else(|| invalid("the object has no master component"))?;
     let existing_override = override_index(root, &zones, &rid);
@@ -123,7 +123,7 @@ pub fn merge_event_split(
 }
 
 /// The recurrence id of an instance written the way the series writes its start.
-fn instance_like(zones: &Zones, master_start: &Moment, rid: &Moment, instant: DateTime<Utc>) -> Moment {
+fn instance_like(zones: &Zones, master_start: &Moment, rid: &Moment, instant: UtcInstant) -> Moment {
     if master_start.is_date() {
         Moment::Date(rid.date())
     } else {
@@ -141,7 +141,7 @@ fn continuation_of(
     zones: &Zones,
     master: usize,
     existing_override: Option<usize>,
-    (rid, like, instant): (&Moment, &Moment, DateTime<Utc>),
+    (rid, like, instant): (&Moment, &Moment, UtcInstant),
     uid: &Uid,
     patch: &EventData,
     context: &MergeContext<'_>,
@@ -200,7 +200,7 @@ fn recurrence_of(
     source: &Node,
     zones: &Zones,
     like: &Moment,
-    instant: DateTime<Utc>,
+    instant: UtcInstant,
     limits: &IcalLimits,
 ) -> Result<Vec<ICalendarEntry>, IcalError> {
     let mut found: Vec<ICalendarEntry> = Vec::new();
@@ -274,7 +274,7 @@ fn instances_before(source: &Node, like: &Moment, limits: &IcalLimits) -> Result
         .and_then(entry_moment)
         .ok_or_else(|| invalid("the master has no DTSTART"))?;
     let cap = usize::try_from(limits.max_iterator_steps).unwrap_or(usize::MAX);
-    let bound: Option<NaiveDateTime> = like.local().checked_sub_signed(TimeDelta::seconds(1));
+    let bound: Option<CivilTime> = like.local().checked_sub(TimeDelta::from_secs(1)).ok();
     let generated = rule_locals(rule, start.local(), start.is_date(), bound, cap).map_err(|error| {
         let crate::recur::RuleError::Invalid(message) = error;
         IcalError::Invalid(message)
@@ -376,7 +376,7 @@ fn truncate_before(
     zones: &Zones,
     master_start: &Moment,
     like: &Moment,
-    instant: DateTime<Utc>,
+    instant: UtcInstant,
     limits: &IcalLimits,
 ) -> Result<(), IcalError> {
     root.children.retain(|node| {
@@ -410,22 +410,24 @@ fn truncate_before(
                 Moment::Date(_) => {
                     let day = like
                         .date()
-                        .pred_opt()
+                        .yesterday()
+                        .ok()
                         .ok_or_else(|| invalid("a date is out of range"))?;
-                    format!("{}", day.format("%Y%m%d"))
+                    format!("{}", day.strftime("%Y%m%d"))
                 }
                 Moment::Floating(_) => {
                     let local = like
                         .local()
-                        .checked_sub_signed(TimeDelta::seconds(1))
+                        .checked_sub(TimeDelta::from_secs(1))
+                        .ok()
                         .ok_or_else(|| invalid("a date is out of range"))?;
-                    format!("{}", local.format("%Y%m%dT%H%M%S"))
+                    format!("{}", local.strftime("%Y%m%dT%H%M%S"))
                 }
                 Moment::Utc(_) | Moment::Zoned { .. } => {
                     let at = instant
-                        .checked_sub_signed(TimeDelta::seconds(1))
+                        .checked_sub(TimeDelta::from_secs(1))
                         .ok_or_else(|| invalid("a date is out of range"))?;
-                    format!("{}Z", at.naive_utc().format("%Y%m%dT%H%M%S"))
+                    format!("{}Z", at.civil().strftime("%Y%m%dT%H%M%S"))
                 }
             };
             rule.count = None;
@@ -452,7 +454,7 @@ fn value_start(value: &ICalendarValue, tzid: Option<&str>, date_only: bool) -> O
 
 /// Keeps the values of `RDATE` and `EXDATE` for which `keep` says so, one value at a time; a property without
 /// values left goes. A value that cannot be read stays.
-fn filter_dates(node: &mut Node, zones: &Zones, keep: &dyn Fn(&Prop, DateTime<Utc>) -> bool) {
+fn filter_dates(node: &mut Node, zones: &Zones, keep: &dyn Fn(&Prop, UtcInstant) -> bool) {
     for entry in &mut node.entries {
         if !matches!(entry.name, Prop::Rdate | Prop::Exdate) {
             continue;

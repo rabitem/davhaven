@@ -16,8 +16,8 @@ model and one TLS stack, decided up front, so that the crates fit together and t
 | Language | Rust 1.99.1, edition 2024, pinned in `rust-toolchain.toml`; workspace resolver 3. |
 | Async ports | `#[async_trait]` with `Send` futures for every dyn port and service trait; injected as `Arc<dyn Trait>`. Large reads use cursor pages, not streams. |
 | Runtime | tokio; cancellation with `tokio_util::sync::CancellationToken`. |
-| Time | `chrono` + `chrono-tz` (bundled tzdb, updated by Dependabot); the CLDR Windows zone table is embedded in `ical`. Time only through the `Clock` port (R9). |
-| iCalendar | `calcard`, pinned exactly and wrapped entirely in `ical` (no calcard type in any public API). Fallback for expansion gaps: `rrule` (declared in the workspace, not yet used). |
+| Time | `jiff` and `jiff-tzdb` (bundled tzdb, updated by Dependabot); the CLDR Windows zone table is embedded in `ical`. Time only through the `Clock` port (R9). |
+| iCalendar | `calcard-next` as `calcard`, pinned exactly and wrapped entirely in `ical` (no calcard type in any public API). Fallback for expansion gaps: `rrule` (declared in the workspace, not yet used). |
 | HTTP server | axum + tower + hyper; DAV routes use `axum::routing::any` and dispatch on `req.method()`. |
 | XML | `quick_xml::NsReader` into typed request enums; hand-written escaping writer; no serde derive for DAV XML. |
 | Database | PostgreSQL through sqlx with runtime-checked queries (`query_as` + `FromRow`); no `query!` macros and no `.sqlx` cache. Migrations embedded with `sqlx::migrate!`. |
@@ -36,7 +36,22 @@ model and one TLS stack, decided up front, so that the crates fit together and t
 All versions are exact (`=x.y.z`) in `[workspace.dependencies]`; crates inherit them and may only add features.
 Dependabot proposes updates weekly with a seven-day cooldown.
 
-### calcard spike
+### Time library amendment, 2026-12-16
+
+[Issue #12](https://github.com/rabitem/davhaven/issues/12) replaces the unmaintained Chrono dependencies.
+Use the Jiff 0.2 line shared by [calcard-next 3.0.1](https://github.com/EvanCarroll/calcard-next/blob/main/CHANGELOG.md)
+and the schema generator. The parser stays behind the existing adapter. Disable its optional JMAP and legacy
+character-set features. Resolve IANA rules from the bundled database, independent of the host.
+
+- `UtcInstant` wraps a Jiff timestamp. RFC 3339 values retain UTC normalization and the existing 0, 3, 6 or 9
+  fractional digits. Application clocks still enter through the clock port.
+- Floating times, dates and nominal calendar arithmetic use civil values. An explicit local time in a gap is
+  invalid in the domain. For iCalendar the pre-transition offset applies. Both use the first occurrence in a fold.
+  Embedded time zones still use their observances and the Windows aliases still use the embedded CLDR table.
+- SQLx bindings live in the PostgreSQL adapter. TIMESTAMPTZ still uses signed microseconds relative to 2000-01-01 UTC.
+  No table migration or timestamp rewrite is required. Values outside Jiff's range fail decoding.
+
+### Original calcard spike
 
 `calcard` 0.3.14 was evaluated before this decision was made.
 

@@ -4,7 +4,6 @@
 
 use std::sync::Arc;
 
-use chrono::Duration as ChronoDuration;
 use davhaven_testkit::davhaven_app::AppCore;
 use davhaven_testkit::davhaven_app::imip::ImipHandler;
 use davhaven_testkit::davhaven_domain::{
@@ -12,6 +11,7 @@ use davhaven_testkit::davhaven_domain::{
 };
 use davhaven_testkit::davhaven_ports::testing::FixedKeyRing;
 use davhaven_testkit::davhaven_ports::{Clock, OutboxHandler, StoredHash};
+use davhaven_testkit::time::SignedDuration as Elapsed;
 use secrecy::SecretString;
 use uuid::Uuid;
 
@@ -58,7 +58,7 @@ fn authenticates(core: &AppCore, rows: &[RsvpToken], presented: &str) -> Option<
 }
 
 /// An invitation to `guest@example.net` in the personal calendar of the scenario, ending at `last_end`.
-async fn invitation_ending(scenario: &Scenario, last_end: Option<chrono::DateTime<chrono::Utc>>) -> StoredObject {
+async fn invitation_ending(scenario: &Scenario, last_end: Option<davhaven_testkit::time::UtcInstant>) -> StoredObject {
     scenario
         .world
         .add_object(
@@ -88,7 +88,7 @@ async fn a_new_invitation_gets_a_token_that_authenticates_like_every_other_crede
     );
     assert_eq!(
         row.expires_at,
-        object.last_end.unwrap() + ChronoDuration::days(7),
+        object.last_end.unwrap() + davhaven_testkit::time::days(7),
         "seven days after the last instance"
     );
     assert!(row.revoked_at.is_none() && row.last_used_at.is_none());
@@ -119,9 +119,13 @@ async fn a_new_invitation_gets_a_token_that_authenticates_like_every_other_crede
 #[tokio::test]
 async fn the_same_link_comes_back_for_the_same_attendee() {
     let scenario = Scenario::new().await;
-    let object = invitation_ending(&scenario, Some(scenario.world.clock.now() + ChronoDuration::days(30))).await;
+    let object = invitation_ending(
+        &scenario,
+        Some(scenario.world.clock.now() + davhaven_testkit::time::days(30)),
+    )
+    .await;
     let first = link(&scenario, &object, "mailto:guest@example.net").await;
-    scenario.world.clock.advance(ChronoDuration::hours(2));
+    scenario.world.clock.advance(Elapsed::from_hours(2));
     let again = link(&scenario, &object, "mailto:guest@example.net").await;
     assert_eq!(first, again);
     assert_eq!(scenario.world.rsvp_tokens(object.id).await.len(), 1);
@@ -137,17 +141,17 @@ async fn an_event_without_an_end_or_far_in_the_future_keeps_its_link_while_the_c
     let now = scenario.world.clock.now();
     for (name, last_end) in [
         ("without an end", None),
-        ("a year and a month away", Some(now + ChronoDuration::days(400))),
-        ("just under a year away", Some(now + ChronoDuration::days(358))),
+        ("a year and a month away", Some(now + davhaven_testkit::time::days(400))),
+        ("just under a year away", Some(now + davhaven_testkit::time::days(358))),
     ] {
         let object = invitation_ending(&scenario, last_end).await;
         scenario.world.clock.set(now);
         let first = link(&scenario, &object, "mailto:guest@example.net").await;
         for step in [
-            ChronoDuration::seconds(30),
-            ChronoDuration::days(1),
-            ChronoDuration::days(100),
-            ChronoDuration::days(200),
+            Elapsed::from_secs(30),
+            davhaven_testkit::time::days(1),
+            davhaven_testkit::time::days(100),
+            davhaven_testkit::time::days(200),
         ] {
             scenario.world.clock.advance(step);
             assert_eq!(
@@ -168,7 +172,7 @@ async fn an_event_without_an_end_or_far_in_the_future_keeps_its_link_while_the_c
 async fn links_expire_a_week_after_the_event_and_never_after_a_year() {
     let scenario = Scenario::new().await;
     let now = scenario.world.clock.now();
-    let days = |n: i64| now + ChronoDuration::days(n);
+    let days = |n: i64| now + davhaven_testkit::time::days(n);
     for (last_end, expected) in [
         (Some(days(10)), days(17)),
         (None, days(365)),
@@ -188,7 +192,7 @@ async fn a_token_that_ran_out_is_replaced_and_a_revoked_one_is_never_used_again(
     let object = invitation_ending(&scenario, None).await;
     let first = link(&scenario, &object, "mailto:guest@example.net").await;
 
-    scenario.world.clock.advance(ChronoDuration::days(366));
+    scenario.world.clock.advance(davhaven_testkit::time::days(366));
     let second = link(&scenario, &object, "mailto:guest@example.net").await;
     assert_ne!(first, second, "after a year the link has expired and is replaced");
     assert_eq!(link(&scenario, &object, "mailto:guest@example.net").await, second);
@@ -211,7 +215,11 @@ async fn a_token_that_ran_out_is_replaced_and_a_revoked_one_is_never_used_again(
 #[tokio::test]
 async fn a_rescheduled_event_gets_a_new_link_and_the_old_one_keeps_working_until_it_expires() {
     let scenario = Scenario::new().await;
-    let object = invitation_ending(&scenario, Some(scenario.world.clock.now() + ChronoDuration::days(30))).await;
+    let object = invitation_ending(
+        &scenario,
+        Some(scenario.world.clock.now() + davhaven_testkit::time::days(30)),
+    )
+    .await;
     let first = link(&scenario, &object, "mailto:guest@example.net").await;
 
     // The event moved three months out: the old link would stop working before it takes place.
@@ -221,7 +229,7 @@ async fn a_rescheduled_event_gets_a_new_link_and_the_old_one_keeps_working_until
             &scenario.seeded.calendar,
             &ObjectSpec {
                 existing: Some(&object),
-                last_end: Some(scenario.world.clock.now() + ChronoDuration::days(120)),
+                last_end: Some(scenario.world.clock.now() + davhaven_testkit::time::days(120)),
                 organizer: Some("mailto:anna@example.org"),
                 attendees: &["mailto:guest@example.net", "mailto:other@example.net"],
                 ..ObjectSpec::new("SOURCE")
@@ -252,7 +260,7 @@ async fn a_rescheduled_event_gets_a_new_link_and_the_old_one_keeps_working_until
             &scenario.seeded.calendar,
             &ObjectSpec {
                 existing: Some(&moved),
-                last_end: Some(scenario.world.clock.now() + ChronoDuration::days(30)),
+                last_end: Some(scenario.world.clock.now() + davhaven_testkit::time::days(30)),
                 organizer: Some("mailto:anna@example.org"),
                 attendees: &["mailto:guest@example.net", "mailto:other@example.net"],
                 ..ObjectSpec::new("SOURCE")
@@ -266,7 +274,11 @@ async fn a_rescheduled_event_gets_a_new_link_and_the_old_one_keeps_working_until
 #[tokio::test]
 async fn a_rotated_key_mints_a_new_link_and_leaves_the_links_of_earlier_mails_alive() {
     let scenario = Scenario::new().await;
-    let object = invitation_ending(&scenario, Some(scenario.world.clock.now() + ChronoDuration::days(30))).await;
+    let object = invitation_ending(
+        &scenario,
+        Some(scenario.world.clock.now() + davhaven_testkit::time::days(30)),
+    )
+    .await;
     let first = link(&scenario, &object, "mailto:guest@example.net").await;
 
     let mut deps = scenario.world.core.deps().clone();
@@ -317,7 +329,7 @@ async fn a_prefix_collision_is_retried_with_a_fresh_id() {
         prefix: claimed_prefix.clone(),
         hash: vec![1],
         pepper_kid: "test".to_owned(),
-        expires_at: now + ChronoDuration::days(1),
+        expires_at: now + davhaven_testkit::time::days(1),
         revoked_at: None,
         last_used_at: None,
         last_response: None,

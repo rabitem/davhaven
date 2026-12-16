@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use chrono::TimeDelta;
+use davhaven_domain::time::SignedDuration as TimeDelta;
 use davhaven_domain::{AuditActor, AuditEvent};
 use davhaven_domain::{
     CalendarKind, CollectionKey, CollectionKind, EventType, PrincipalKind, PrincipalStatus, TokenId,
@@ -22,8 +22,8 @@ use super::world::{
 use crate::suite::Checks;
 
 /// Just after the instant long ago: before every instant a test stamps.
-fn soon_after_long_ago() -> chrono::DateTime<chrono::Utc> {
-    long_ago() + TimeDelta::days(1)
+fn soon_after_long_ago() -> davhaven_domain::time::UtcInstant {
+    long_ago() + davhaven_domain::time::days(1)
 }
 
 /// The cleanup methods remove what is older than their cut-off and nothing else.
@@ -448,7 +448,10 @@ pub(super) async fn retention_due_rows(db: &Db, checks: &mut Checks) -> Outcome 
 pub(super) async fn retention_oldest_audit_event(db: &Db, clock: &ManualClock, checks: &mut Checks) -> Outcome {
     let world = seed(db).await?;
     let oldest = clock.now();
-    let (middle, newest) = (oldest + TimeDelta::days(1), oldest + TimeDelta::days(2));
+    let (middle, newest) = (
+        oldest + davhaven_domain::time::days(1),
+        oldest + davhaven_domain::time::days(2),
+    );
     let mut sys = system(db).await?;
     checks.equal(
         &sys.retention().oldest_audit_at().await?,
@@ -492,7 +495,7 @@ pub(super) async fn retention_oldest_audit_event(db: &Db, clock: &ManualClock, c
     );
     // Purging moves it: the oldest goes (it is the only one before the cut-off), and the next one is the oldest now.
     checks.equal(
-        &sys.retention().purge_audit(oldest + TimeDelta::hours(12)).await?,
+        &sys.retention().purge_audit(oldest + TimeDelta::from_hours(12)).await?,
         &1,
         "the purge removes the oldest record",
     );

@@ -7,7 +7,7 @@
 
 use core::fmt;
 
-use chrono::{DateTime, Utc};
+use crate::time::UtcInstant;
 
 use crate::events::EventType;
 use crate::ids::{
@@ -156,9 +156,9 @@ pub struct Tenant {
     /// Typed settings.
     pub settings: TenantSettings,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -187,13 +187,13 @@ pub struct Principal {
     /// Lifecycle status.
     pub status: PrincipalStatus,
     /// When the principal was deleted (hidden), if it was.
-    pub deleted_at: Option<DateTime<Utc>>,
+    pub deleted_at: Option<UtcInstant>,
     /// Bumped to invalidate cached credential verifications.
     pub credential_generation: i32,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -230,11 +230,11 @@ pub struct Calendar {
     /// Epoch of the sync tokens; changes after a restore.
     pub sync_epoch: uuid::Uuid,
     /// When the calendar was soft-deleted, if it was.
-    pub deleted_at: Option<DateTime<Utc>>,
+    pub deleted_at: Option<UtcInstant>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -263,9 +263,9 @@ pub struct Binding {
     /// Hidden bindings are not listed in the principal's home.
     pub hidden: bool,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -299,9 +299,9 @@ pub struct Grant {
     /// Common name of the sharee shown to the owner.
     pub common_name: Option<String>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -334,9 +334,9 @@ pub struct StoredObject {
     /// Size of `data` in bytes.
     pub size: u64,
     /// Start of the first instance in UTC; `None` for undated components.
-    pub first_start: Option<DateTime<Utc>>,
+    pub first_start: Option<UtcInstant>,
     /// End of the last instance in UTC; `None` means unbounded (stored as infinity).
-    pub last_end: Option<DateTime<Utc>>,
+    pub last_end: Option<UtcInstant>,
     /// Whether the object recurs.
     pub is_recurring: bool,
     /// Whether the object has an organizer and attendees.
@@ -352,9 +352,9 @@ pub struct StoredObject {
     /// Marker of the provider that imported the object, for mirror calendars.
     pub origin: Option<String>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -379,9 +379,9 @@ pub struct Notification {
     /// The notification XML as served.
     pub body_xml: String,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -404,9 +404,9 @@ pub struct InboxItem {
     /// Quarantined items are kept for inspection and never shown to clients.
     pub quarantined: bool,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -440,13 +440,13 @@ pub struct AppPassword {
     /// Id of the pepper key that produced `hash`.
     pub pepper_kid: String,
     /// Last use, flushed at most every 15 minutes.
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub last_used_at: Option<UtcInstant>,
     /// Revocation time.
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<UtcInstant>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -489,19 +489,19 @@ pub struct ApiToken {
     /// Id of the pepper key that produced `hash`.
     pub pepper_kid: String,
     /// Expiry; required for tokens with `mcp:*` scopes.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<UtcInstant>,
     /// The token that minted this one, if any.
     pub created_by: Option<TokenId>,
     /// Origins allowed to call the API with this token from a browser.
     pub allowed_origins: Vec<String>,
     /// Last use, flushed at most every 15 minutes.
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub last_used_at: Option<UtcInstant>,
     /// Revocation time.
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<UtcInstant>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -544,11 +544,11 @@ pub struct FeedToken {
     /// Id of the pepper key that produced `hash`.
     pub pepper_kid: String,
     /// Revocation time.
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<UtcInstant>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -586,17 +586,17 @@ pub struct RsvpToken {
     /// Id of the key that produced `hash`.
     pub pepper_kid: String,
     /// Expiry: the end of the last instance plus seven days, at most one year.
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: UtcInstant,
     /// Revocation time (attendee removed, event cancelled or deleted).
-    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<UtcInstant>,
     /// Last use.
-    pub last_used_at: Option<DateTime<Utc>>,
+    pub last_used_at: Option<UtcInstant>,
     /// The last answer given through the link.
     pub last_response: Option<PartStat>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -639,9 +639,9 @@ pub struct ExternalAccount {
     /// The last sync error, for operators.
     pub last_error: Option<String>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -677,7 +677,7 @@ pub struct WebhookSubscription {
     /// The previous signing secret, sealed, valid during rotation.
     pub sealed_secret_previous: Option<Vec<u8>>,
     /// When the secret was last rotated.
-    pub secret_rotated_at: Option<DateTime<Utc>>,
+    pub secret_rotated_at: Option<UtcInstant>,
     /// The event types the subscription receives.
     pub events: Vec<EventType>,
     /// Whether payloads carry details such as summary and times.
@@ -689,9 +689,9 @@ pub struct WebhookSubscription {
     /// Why the subscription was disabled automatically.
     pub disabled_reason: Option<String>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
     /// Optimistic concurrency counter.
     pub version: i64,
 }
@@ -715,8 +715,8 @@ impl fmt::Debug for WebhookSubscription {
 mod tests {
     use super::*;
 
-    fn at() -> DateTime<Utc> {
-        DateTime::from_timestamp(1_800_000_000, 0).unwrap()
+    fn at() -> UtcInstant {
+        UtcInstant::from_timestamp(1_800_000_000, 0).unwrap()
     }
 
     fn id<T: From<uuid::Uuid>>(n: u128) -> T {

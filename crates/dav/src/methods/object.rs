@@ -168,8 +168,8 @@ pub(crate) async fn relocate(call: &Call<'_>, kind: Relocation) -> Result<Respon
 mod tests {
     use axum::http::HeaderValue;
     use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, LAST_MODIFIED};
-    use chrono::{TimeZone, Utc};
     use davhaven_app::services::ScheduleOutcome;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{CalendarId, ComponentKind, ETag, ObjectId, PrivilegeSet, ScheduleTag, Uid};
     use uuid::Uuid;
 
@@ -187,7 +187,7 @@ mod tests {
             etag: ETag::from_bytes(b"BEGIN:VCALENDAR"),
             schedule_tag: schedule_tag.map(|tag| ScheduleTag::parse(tag).unwrap()),
             size: 15,
-            last_modified: Utc.with_ymd_and_hms(2027, 1, 2, 3, 4, 5).unwrap(),
+            last_modified: UtcInstant::from_fields(2027, 1, 2, 3, 4, 5).unwrap(),
             data: Some("BEGIN:VCALENDAR".to_owned()),
             privileges: PrivilegeSet::empty(),
         }

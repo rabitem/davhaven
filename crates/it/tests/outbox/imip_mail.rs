@@ -6,7 +6,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Duration as ChronoDuration;
 use davhaven_testkit::davhaven_app::AppDeps;
 use davhaven_testkit::davhaven_app::config::MailFromMode;
 use davhaven_testkit::davhaven_app::imip::{
@@ -20,6 +19,7 @@ use davhaven_testkit::davhaven_ports::{
     Clock as _, Database as _, HandlerError, ImipJob, OutboxHandler, OutboxMessage, OutboxRecord, PortError,
     TemplateName,
 };
+use davhaven_testkit::time::SignedDuration as Elapsed;
 use secrecy::SecretString;
 use serde_json::{Value, json};
 
@@ -969,7 +969,7 @@ async fn the_breaker_holds_mail_back_while_the_relay_is_down() {
     );
 
     // After the cooldown (the outbox backoff base) a probe goes out and closes the breaker.
-    scenario.world.clock.advance(ChronoDuration::seconds(31));
+    scenario.world.clock.advance(Elapsed::from_secs(31));
     scenario.send(scenario.invitation()).await;
     scenario.send(scenario.invitation()).await;
 }
@@ -986,7 +986,7 @@ async fn a_mail_that_has_waited_for_a_week_stops_being_deferred() {
     );
 
     let mut old = scenario.queue(scenario.invitation()).await;
-    old.created_at = scenario.world.clock.now() - ChronoDuration::days(8);
+    old.created_at = scenario.world.clock.now() - davhaven_testkit::time::days(8);
     assert_eq!(
         scenario.handler.handle(&old).await.unwrap_err(),
         HandlerError::retryable("the mail relay is not answering"),
@@ -1037,7 +1037,7 @@ async fn the_rate_limit_holds_mail_back_until_the_bucket_refills() {
     );
     assert_eq!(scenario.world.mail.sent().len(), 2);
 
-    scenario.world.clock.advance(ChronoDuration::seconds(30));
+    scenario.world.clock.advance(Elapsed::from_secs(30));
     scenario.send(scenario.invitation()).await;
 }
 

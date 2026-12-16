@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use chrono::{TimeZone as _, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_port_tests::profile_signer;
 use davhaven_ports::{PortErrorKind, ProfileSigner};
 use ring::digest::{SHA256, digest};
@@ -20,8 +20,8 @@ const PROFILE: &[u8] =
     b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>PayloadType</key>\
     <string>Configuration</string></dict></plist>\n";
 
-fn at() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 1, 12, 10, 30, 15).unwrap()
+fn at() -> UtcInstant {
+    UtcInstant::from_fields(2027, 1, 12, 10, 30, 15).unwrap()
 }
 
 fn secret(text: &str) -> SecretString {
@@ -236,10 +236,12 @@ fn rsa_signatures_are_deterministic_and_the_time_of_a_far_future_is_a_generalize
     assert_eq!(signer.sign(PROFILE, at()).unwrap(), signer.sign(PROFILE, at()).unwrap());
     assert_ne!(
         signer.sign(PROFILE, at()).unwrap(),
-        signer.sign(PROFILE, at() + chrono::Duration::seconds(1)).unwrap(),
+        signer
+            .sign(PROFILE, at() + davhaven_domain::time::SignedDuration::from_secs(1))
+            .unwrap(),
         "the signing time is part of the document"
     );
-    let late = Utc.with_ymd_and_hms(2051, 3, 4, 5, 6, 7).unwrap();
+    let late = UtcInstant::from_fields(2051, 3, 4, 5, 6, 7).unwrap();
     let parsed = parse(&signer.sign(PROFILE, late).unwrap());
     let time = attribute_value(&parsed, &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x09, 0x05]);
     assert_eq!(time, tlv(0x18, b"20510304050607Z"));
@@ -407,9 +409,9 @@ fn the_signer_warns_when_its_certificate_has_run_out_or_is_about_to() {
     let identity = identity(KeyKind::EcdsaP256, "Davhaven test").unwrap();
     let signer = signer_of(&identity);
     // The certificates of the test identities are valid until the first of January 2036.
-    let end = Utc.with_ymd_and_hms(2036, 1, 1, 0, 0, 0).unwrap();
+    let end = UtcInstant::from_fields(2036, 1, 1, 0, 0, 0).unwrap();
     assert_eq!(signer.not_after(), Some(end));
-    let days = |days: i64| chrono::Duration::days(days);
+    let days = |days: i64| davhaven_domain::time::days(days);
     assert_eq!(
         signer.expiry_warning(end - days(EXPIRY_WARNING_DAYS + 1)),
         None,

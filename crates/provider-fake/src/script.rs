@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, PoisonError};
 
-use chrono::{DateTime, Duration, Utc};
+use davhaven_domain::time::{SignedDuration as Duration, UtcInstant};
 use davhaven_ports::{Clock, PortError, RemoteCalendar};
 
 /// The state is locked for an instant and never across an await.
@@ -82,7 +82,7 @@ pub(crate) struct State {
     accepted_codes: BTreeMap<String, String>,
     rejected_codes: BTreeSet<String>,
     used_codes: BTreeSet<String>,
-    access_tokens: BTreeMap<String, DateTime<Utc>>,
+    access_tokens: BTreeMap<String, UtcInstant>,
     refresh_tokens: BTreeSet<String>,
     revoked: Vec<String>,
     pub(crate) access_ttl: Duration,
@@ -151,7 +151,7 @@ impl Script {
                 access_tokens: BTreeMap::new(),
                 refresh_tokens: BTreeSet::new(),
                 revoked: Vec::new(),
-                access_ttl: Duration::hours(1),
+                access_ttl: Duration::from_hours(1),
                 rotate_refresh: false,
                 client_refused: false,
                 failures: VecDeque::new(),
@@ -350,7 +350,7 @@ impl State {
     }
 
     /// Issues a fresh access token.
-    pub(crate) fn issue_access(&mut self) -> (String, DateTime<Utc>) {
+    pub(crate) fn issue_access(&mut self) -> (String, UtcInstant) {
         self.issued += 1;
         let token = format!("fake-access-{}", self.issued);
         let expires = self.clock.now() + self.access_ttl;
@@ -516,9 +516,9 @@ mod tests {
     fn tokens_expire_with_the_clock_and_are_taken_away_by_revocation() {
         let (script, clock) = script();
         let (token, expires) = script.lock().issue_access();
-        assert_eq!(expires, clock.now() + Duration::hours(1));
+        assert_eq!(expires, clock.now() + Duration::from_hours(1));
         assert!(script.lock().access_is_valid(&token));
-        clock.advance(Duration::hours(2));
+        clock.advance(Duration::from_hours(2));
         assert!(!script.lock().access_is_valid(&token));
         let (second, _) = script.lock().issue_access();
         let refresh = script.lock().issue_refresh();

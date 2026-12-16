@@ -129,7 +129,7 @@ pub struct AppServices {
 
 impl AppServices {
     /// The present, as the application's clock tells it.
-    pub fn now(&self) -> chrono::DateTime<chrono::Utc> {
+    pub fn now(&self) -> davhaven_domain::time::UtcInstant {
         self.clock.now()
     }
 }

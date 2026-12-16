@@ -20,12 +20,12 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::Duration as ChronoDuration;
 use davhaven_testkit::davhaven_app::config::RetentionConfig;
 use davhaven_testkit::davhaven_app::retention::{RetentionWorker, SWEEP_INTERVAL};
 use davhaven_testkit::davhaven_app::workers;
 use davhaven_testkit::davhaven_domain::{CalendarKind, CollectionKey, CollectionKind, OutboxId};
 use davhaven_testkit::davhaven_ports::{Clock, Database, OutboxStatus, StoreError, Worker};
+use davhaven_testkit::time::SignedDuration as Elapsed;
 use spy::{Call, Spy};
 use support::{GaugeCapture, World};
 
@@ -254,7 +254,7 @@ async fn every_step_receives_the_cutoff_of_its_own_period() {
     });
     world.advance_days(400);
     let now = world.clock.now();
-    let ago = |days: i64| now - ChronoDuration::days(days);
+    let ago = |days: i64| now - davhaven_testkit::time::days(days);
 
     RetentionWorker::new(world.core.clone()).sweep().await;
 
@@ -284,7 +284,7 @@ async fn the_defaults_are_the_retention_table_of_the_plan() {
     let (world, spy) = watched(|_| {});
     world.advance_days(1000);
     let now = world.clock.now();
-    let ago = |days: i64| now - ChronoDuration::days(days);
+    let ago = |days: i64| now - davhaven_testkit::time::days(days);
     RetentionWorker::new(world.core.clone()).sweep().await;
     // Outbox done 7 d, dead 30 d; change log 90 d; audit 365 d; inbox 30 d; OAuth states 1 d; RSVP tokens and webhook
     // deliveries 30 d; principals and calendars 30 d (PLAN 2.18).
@@ -455,7 +455,7 @@ const OLDEST_AUDIT: &str = "davhaven_audit_oldest_event_timestamp_seconds";
 const AUDIT_RETENTION: &str = "davhaven_audit_retention_seconds";
 
 /// The unix seconds of `time` as the gauge states them.
-fn seconds(time: chrono::DateTime<chrono::Utc>) -> f64 {
+fn seconds(time: davhaven_testkit::time::UtcInstant) -> f64 {
     f64::from(u32::try_from(time.timestamp()).unwrap())
 }
 
@@ -487,7 +487,7 @@ async fn the_audit_gauges_follow_the_log_and_say_nothing_where_there_is_no_event
         "the last lookup is not fifteen minutes old"
     );
     // ... and the pass after them does.
-    world.clock.advance(ChronoDuration::minutes(15));
+    world.clock.advance(Elapsed::from_mins(15));
     worker.sweep().await;
     assert_eq!(gauges.get(OLDEST_AUDIT), Some(seconds(first)));
 
@@ -535,7 +535,7 @@ async fn the_retention_gauge_follows_the_configuration() {
 async fn the_oldest_audit_event_is_looked_up_every_fifteen_minutes_and_not_at_every_pass() {
     let (world, spy) = watched(|_| {});
     let worker = RetentionWorker::new(world.core.clone());
-    let pass = ChronoDuration::from_std(SWEEP_INTERVAL).unwrap();
+    let pass = Elapsed::try_from(SWEEP_INTERVAL).unwrap();
     // Passes at 0, 5, 10, 15, 20, 25 and 30 minutes: the lookups are those at 0, 15 and 30.
     for _ in 0..7 {
         worker.sweep().await;
@@ -556,16 +556,14 @@ async fn a_clock_that_stepped_back_a_little_does_not_put_the_lookup_off_by_a_who
     let worker = RetentionWorker::new(world.core.clone());
     worker.sweep().await;
     assert_eq!(spy.oldest_audit_lookups(), 1);
-    world
-        .clock
-        .advance(ChronoDuration::minutes(14) + ChronoDuration::seconds(54));
+    world.clock.advance(Elapsed::from_mins(14) + Elapsed::from_secs(54));
     worker.sweep().await;
     assert_eq!(
         spy.oldest_audit_lookups(),
         1,
         "14 minutes and 54 seconds: more than the tolerance short of the interval"
     );
-    world.clock.advance(ChronoDuration::seconds(1));
+    world.clock.advance(Elapsed::from_secs(1));
     worker.sweep().await;
     assert_eq!(
         spy.oldest_audit_lookups(),
@@ -602,21 +600,21 @@ async fn a_store_that_cannot_tell_leaves_the_gauge_absent_and_a_failed_lookup_is
     // not after another fifteen minutes.
     spy.oldest_audit_supported(true);
     spy.oldest_audit_fails(true);
-    world.clock.advance(ChronoDuration::minutes(15));
+    world.clock.advance(Elapsed::from_mins(15));
     let sweep = worker.sweep().await;
     assert_eq!(sweep.failed, vec!["audit_oldest_event"], "{sweep:?}");
     assert_eq!(worker.tick().await.failed, 1, "the heartbeat of the pass knows it");
     assert_eq!(gauges.get(OLDEST_AUDIT), None);
 
     spy.oldest_audit_fails(false);
-    world.clock.advance(ChronoDuration::minutes(5));
+    world.clock.advance(Elapsed::from_mins(5));
     let sweep = worker.sweep().await;
     assert_eq!(sweep.failed, Vec::<&str>::new(), "{sweep:?}");
     assert_eq!(gauges.get(OLDEST_AUDIT), Some(seconds(first)));
 
     // A failure after that leaves the value as it was: a little old is better than none.
     spy.oldest_audit_fails(true);
-    world.clock.advance(ChronoDuration::minutes(15));
+    world.clock.advance(Elapsed::from_mins(15));
     worker.sweep().await;
     assert_eq!(gauges.get(OLDEST_AUDIT), Some(seconds(first)));
 }

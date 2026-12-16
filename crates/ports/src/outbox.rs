@@ -12,7 +12,7 @@
 use core::fmt;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarId, CalendarUserAddress, DeliveryId, Envelope, ItipMethod, Locale, ObjectId, OutboxId, PrincipalId,
     TenantId, WebhookId,
@@ -310,7 +310,7 @@ pub struct OutboxClaim {
     /// The value of `attempts` the claim produced.
     pub attempt: u32,
     /// The value of `locked_until` the claim produced.
-    pub locked_until: DateTime<Utc>,
+    pub locked_until: UtcInstant,
 }
 
 /// An outbox record as stored.
@@ -331,15 +331,15 @@ pub struct OutboxRecord {
     /// How many times the record has been claimed.
     pub attempts: u32,
     /// When the record is next due.
-    pub next_attempt_at: DateTime<Utc>,
+    pub next_attempt_at: UtcInstant,
     /// While `InFlight`: when the claim expires.
-    pub locked_until: Option<DateTime<Utc>>,
+    pub locked_until: Option<UtcInstant>,
     /// The error of the last failed attempt, for operators.
     pub last_error: Option<String>,
     /// Creation time.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// Last modification time.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
 }
 
 impl OutboxRecord {
@@ -397,7 +397,7 @@ pub struct NewOutbox {
     /// The message.
     pub message: OutboxMessage,
     /// Earliest delivery time; `None` means as soon as possible.
-    pub not_before: Option<DateTime<Utc>>,
+    pub not_before: Option<UtcInstant>,
 }
 
 impl NewOutbox {
@@ -411,7 +411,7 @@ impl NewOutbox {
     }
 
     /// A message that is due at `not_before`.
-    pub const fn at(id: OutboxId, message: OutboxMessage, not_before: DateTime<Utc>) -> Self {
+    pub const fn at(id: OutboxId, message: OutboxMessage, not_before: UtcInstant) -> Self {
         Self {
             id,
             message,
@@ -426,12 +426,12 @@ pub struct OutboxFailure {
     /// The error text for operators (no secrets, no addresses).
     pub error: String,
     /// When to try again; `None` dead-letters the record.
-    pub retry_at: Option<DateTime<Utc>>,
+    pub retry_at: Option<UtcInstant>,
 }
 
 impl OutboxFailure {
     /// Schedules another attempt at `retry_at`.
-    pub fn retry(error: impl Into<String>, retry_at: DateTime<Utc>) -> Self {
+    pub fn retry(error: impl Into<String>, retry_at: UtcInstant) -> Self {
         Self {
             error: error.into(),
             retry_at: Some(retry_at),
@@ -457,7 +457,7 @@ pub struct OutboxStats {
     /// Dead records.
     pub dead: u64,
     /// The due time of the oldest pending record.
-    pub oldest_pending_at: Option<DateTime<Utc>>,
+    pub oldest_pending_at: Option<UtcInstant>,
 }
 
 /// Handles outbox records of one kind.
@@ -489,8 +489,8 @@ pub trait OutboxHandler: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
     use davhaven_domain::events::CalendarPayload;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{AuditActor, CalendarKind, EventId, EventPayload, EventType};
     use uuid::Uuid;
 
@@ -505,7 +505,7 @@ mod tests {
             uuid::<EventId>(1),
             EventType::CalendarCreated,
             uuid(2),
-            Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap(),
+            UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap(),
             AuditActor::system(),
             EventPayload::Calendar(CalendarPayload {
                 calendar: uuid(3),
@@ -654,11 +654,11 @@ mod tests {
             payload,
             status: OutboxStatus::Pending,
             attempts: 0,
-            next_attempt_at: Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap(),
+            next_attempt_at: UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap(),
             locked_until: None,
             last_error: None,
-            created_at: Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap(),
-            updated_at: Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap(),
+            created_at: UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap(),
+            updated_at: UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap(),
         };
         assert_eq!(record.message().unwrap(), message);
         assert_eq!(
@@ -678,7 +678,7 @@ mod tests {
     #[test]
     fn only_a_claimed_record_has_a_claim() {
         let (kind, version, payload) = OutboxMessage::Imip(imip()).to_parts().unwrap();
-        let at = Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap();
+        let at = UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap();
         let mut record = OutboxRecord {
             id: uuid(20),
             tenant_id: uuid(21),
@@ -701,7 +701,7 @@ mod tests {
             None,
             "an in-flight record without a lease end has no proof to show"
         );
-        let lease = at + chrono::TimeDelta::minutes(1);
+        let lease = at + davhaven_domain::time::SignedDuration::from_mins(1);
         record.locked_until = Some(lease);
         assert_eq!(
             record.claim(),
@@ -744,7 +744,7 @@ mod tests {
 
     #[test]
     fn enqueue_and_failure_constructors() {
-        let at = Utc.with_ymd_and_hms(2027, 2, 1, 0, 0, 0).unwrap();
+        let at = UtcInstant::from_fields(2027, 2, 1, 0, 0, 0).unwrap();
         let now = NewOutbox::now(uuid(1), OutboxMessage::ProviderPush(Reserved::default()));
         assert!(now.not_before.is_none());
         let later = NewOutbox::at(uuid(1), OutboxMessage::ProviderPush(Reserved::default()), at);

@@ -5,7 +5,7 @@
 //! so a later use of the revoked credential is recognised (and audited) instead of looking like an unknown one.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     ApiToken, AppPassword, CalendarUserAddress, CredentialId, CredentialKind, CredentialRef, DomainName, FeedToken,
     ObjectId, PartStat, PrincipalId, PrincipalName, PrincipalStatus, RsvpToken, TenantId, TenantSlug, TenantStatus,
@@ -36,7 +36,7 @@ pub struct CredentialUse {
     /// The credential id (a `CredentialId` for app passwords, a `TokenId` otherwise).
     pub id: Uuid,
     /// When the credential was last used. A stored value that is already later is kept.
-    pub at: DateTime<Utc>,
+    pub at: UtcInstant,
 }
 
 /// A stored credential hash to be replaced by one made under another pepper key (re-hash on use).
@@ -317,7 +317,7 @@ impl CredentialRecord {
     }
 
     /// When the credential was revoked, if it was.
-    pub fn revoked_at(&self) -> Option<DateTime<Utc>> {
+    pub fn revoked_at(&self) -> Option<UtcInstant> {
         match self {
             Self::AppPassword(credential) => credential.revoked_at,
             Self::ApiToken(credential) => credential.revoked_at,
@@ -327,7 +327,7 @@ impl CredentialRecord {
     }
 
     /// When the credential expires, if it can.
-    pub fn expires_at(&self) -> Option<DateTime<Utc>> {
+    pub fn expires_at(&self) -> Option<UtcInstant> {
         match self {
             Self::ApiToken(credential) => credential.expires_at,
             Self::RsvpToken(credential) => Some(credential.expires_at),
@@ -407,13 +407,13 @@ pub trait CredentialLookup: Send {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{FeedMode, ScopeSet};
 
     use super::*;
 
-    fn at(day: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 1, day, 0, 0, 0).unwrap()
+    fn at(day: u32) -> UtcInstant {
+        UtcInstant::from_fields(2027, 1, day, 0, 0, 0).unwrap()
     }
 
     fn id<T: From<Uuid>>(n: u128) -> T {

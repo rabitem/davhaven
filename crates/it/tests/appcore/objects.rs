@@ -16,7 +16,7 @@ use davhaven_testkit::davhaven_domain::{
 use davhaven_testkit::davhaven_fixtures::event::{Attendee, EventBuilder, Organizer, When};
 use davhaven_testkit::davhaven_wire::ChangeKind;
 use davhaven_testkit::davhaven_wire::GrantWrite;
-use chrono::{TimeZone, Utc};
+use davhaven_testkit::time::UtcInstant;
 
 use super::scheduler::{Recording, service_with};
 use super::support::{Fixture, Person, World, event, fixture, ics, locked};
@@ -1101,8 +1101,8 @@ async fn queries_filter_by_time_uid_and_component_and_can_leave_out_the_data() {
     );
     // A time range keeps the events that overlap it (a to-do without dates would match every range).
     let early = TimeRange::new(
-        Some(Utc.with_ymd_and_hms(2027, 3, 1, 0, 0, 0).unwrap()),
-        Some(Utc.with_ymd_and_hms(2027, 3, 3, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 3, 1, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 3, 3, 0, 0, 0).unwrap()),
     );
     assert_eq!(
         query(ObjectFilter {
@@ -1147,7 +1147,7 @@ async fn queries_filter_by_time_uid_and_component_and_can_leave_out_the_data() {
     assert_eq!(standup.etag, ETag::from_bytes(items[0].1.as_bytes()));
 
     // Dates outside the supported years are refused, and in a query every limit is a bad filter.
-    let beyond = TimeRange::new(None, Some(Utc.with_ymd_and_hms(2200, 1, 1, 0, 0, 0).unwrap()));
+    let beyond = TimeRange::new(None, Some(UtcInstant::from_fields(2200, 1, 1, 0, 0, 0).unwrap()));
     let error = world
         .services
         .objects
@@ -1189,8 +1189,8 @@ async fn a_recurring_event_is_expanded_into_the_instances_inside_the_range() {
         .await
         .unwrap();
     let range = TimeRange::new(
-        Some(Utc.with_ymd_and_hms(2027, 3, 2, 0, 0, 0).unwrap()),
-        Some(Utc.with_ymd_and_hms(2027, 3, 4, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 3, 2, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 3, 4, 0, 0, 0).unwrap()),
     );
     let hits = world
         .services

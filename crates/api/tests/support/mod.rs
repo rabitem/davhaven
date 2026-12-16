@@ -16,12 +16,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::DateTime;
 use davhaven_app::error::{AppError, AppResult};
 use davhaven_app::services::{
     IdempotencyKey, IdempotencyOutcome, IdempotencyService, IdempotencyState, Reservation, Reserved, ResponseNote,
     Settlement, StoredResponse,
 };
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{RequestContext, TenantId, TokenId};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
@@ -185,7 +185,7 @@ impl MemoryIdempotency {
 
 /// The proof of a claim: its number as an instant, which the double reads back.
 fn proof(claim: u64) -> Reservation {
-    Reservation::leased(DateTime::from_timestamp(i64::try_from(claim).unwrap_or(0), 0).unwrap_or_default())
+    Reservation::leased(UtcInstant::from_timestamp(i64::try_from(claim).unwrap_or(0), 0).unwrap_or_default())
 }
 
 fn claim_of(reservation: &Reservation) -> Option<u64> {

@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use davhaven_domain::TokenId;
+use davhaven_domain::time::UtcInstant;
 use davhaven_ports::{
     AuditFilter, AuditRepo, AuditRow, IdempotencyClaim, IdempotencyRecord, IdempotencyRepo, IdempotencyStatus,
     LeasedClaim, NewAudit, PageReq, StoreError, StorePage,
@@ -21,7 +21,7 @@ impl MemTx {
         &mut self,
         record: IdempotencyRecord,
         lease: Duration,
-    ) -> Result<(IdempotencyClaim, DateTime<Utc>), StoreError> {
+    ) -> Result<(IdempotencyClaim, UtcInstant), StoreError> {
         let now = self.now();
         let lease_until = micros(lease_end(now, lease));
         let data = self.writable()?;
@@ -55,7 +55,7 @@ impl MemTx {
         &mut self,
         token: TokenId,
         key: &str,
-        fence: Option<DateTime<Utc>>,
+        fence: Option<UtcInstant>,
         response_status: u16,
         response: Option<serde_json::Value>,
     ) -> Result<(), StoreError> {
@@ -77,7 +77,7 @@ impl MemTx {
     }
 
     /// Removes an in-flight key; with `fence` only while its lease end is exactly that.
-    fn release_key(&mut self, token: TokenId, key: &str, fence: Option<DateTime<Utc>>) -> Result<(), StoreError> {
+    fn release_key(&mut self, token: TokenId, key: &str, fence: Option<UtcInstant>) -> Result<(), StoreError> {
         let data = self.writable()?;
         let slot = (token, key.to_owned());
         if data.idempotency.get(&slot).is_some_and(|stored| {
@@ -127,7 +127,7 @@ impl IdempotencyRepo for MemTx {
         &mut self,
         token: TokenId,
         key: &str,
-        lease_until: DateTime<Utc>,
+        lease_until: UtcInstant,
         response_status: u16,
         response: Option<serde_json::Value>,
     ) -> Result<(), StoreError> {
@@ -141,12 +141,7 @@ impl IdempotencyRepo for MemTx {
         observed!("idempotency.release", self.release_key(token, key, None))
     }
 
-    async fn release_leased(
-        &mut self,
-        token: TokenId,
-        key: &str,
-        lease_until: DateTime<Utc>,
-    ) -> Result<(), StoreError> {
+    async fn release_leased(&mut self, token: TokenId, key: &str, lease_until: UtcInstant) -> Result<(), StoreError> {
         observed!(
             "idempotency.release_leased",
             self.release_key(token, key, Some(micros(lease_until)))

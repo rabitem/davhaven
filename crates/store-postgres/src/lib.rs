@@ -11,4 +11,6 @@ pub mod error;
 pub mod migrate;
 pub mod plugin;
 mod repos;
+mod time;
 mod tx;
+pub use time::PgInstant;

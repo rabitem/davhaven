@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, TimeZone, Utc};
 use davhaven_domain::events::{CalendarPayload, PrincipalPayload};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     AuditActor, CalendarId, CalendarKind, Envelope, EventId, EventPayload, EventType, PrincipalId, TenantId,
 };
@@ -16,10 +16,8 @@ use uuid::Uuid;
 
 use crate::suite::{Checks, ContractReport, Suite};
 
-fn occurred_at() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 1, 1, 12, 0, 0)
-        .single()
-        .unwrap_or(DateTime::UNIX_EPOCH)
+fn occurred_at() -> UtcInstant {
+    UtcInstant::from_fields(2027, 1, 1, 12, 0, 0).unwrap_or(UtcInstant::UNIX_EPOCH)
 }
 
 /// A well-formed `calendar.created` envelope with the id `n`.

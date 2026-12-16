@@ -8,7 +8,7 @@ use davhaven_testkit::davhaven_domain::{
 use davhaven_testkit::davhaven_wire::{
     BatchItem, BatchMode, BatchOutcome, BatchRequest, BatchResult, EventView, ProblemCode,
 };
-use chrono::{TimeZone, Utc};
+use davhaven_testkit::time::UtcInstant;
 
 use super::scheduler::{Recording, service_with};
 use super::support::{Fixture, Org, Person, World, fixture, ics};
@@ -18,7 +18,7 @@ fn key(text: &str) -> ExternalKey {
 }
 
 fn event_item(external_key: &str, summary: &str, day: u32) -> BatchItem {
-    let at = |hour| EventTime::Utc(Utc.with_ymd_and_hms(2027, 5, day, hour, 0, 0).unwrap());
+    let at = |hour| EventTime::Utc(UtcInstant::from_fields(2027, 5, day, hour, 0, 0).unwrap());
     BatchItem {
         external_key: key(external_key),
         event: Some(EventView::from_data(EventData {

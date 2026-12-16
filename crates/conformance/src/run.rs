@@ -96,7 +96,7 @@ pub(crate) async fn run(args: &RunArgs, out: &mut dyn Write, clock: Arc<dyn Cloc
     let run_id = args
         .run_id
         .clone()
-        .unwrap_or_else(|| format!("r{}", clock.now().format("%Y%m%d%H%M%S")));
+        .unwrap_or_else(|| format!("r{}", clock.now().strftime("%Y%m%d%H%M%S")));
     let tenant_token = required(
         args.tenant_token_file.as_deref(),
         TENANT_TOKEN_ENV,

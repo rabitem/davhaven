@@ -86,7 +86,7 @@ histogram, outcome counter, span). Metric names follow PLAN 2.17 (`davhaven_` pr
 Each change ships tests at the right level (PLAN 3.1): unit, property, port contract, app, protocol, matrices,
 client flows; parsers get fuzz targets. Every bug fix has a regression test. Expected results for permissions
 come from the hand-reviewed expectations file, never from the code under test.
-Determinism: time and randomness only through `Clock` and `IdGenerator`; `Utc::now`, `Local::now`,
+Determinism: time and randomness only through `Clock` and `IdGenerator`; `jiff::Timestamp::now`, `jiff::Zoned::now`,
 `SystemTime::now`, `Uuid::new_v4`, `Uuid::now_v7`, `rand::thread_rng` and `rand::random` are disallowed outside
 the production clock/id implementations. Multistatus output is sorted; workers expose `tick()`; tests never sleep
 (`start_paused` for timer logic). Fixture files are byte-exact (`.gitattributes`). proptest regressions are committed.

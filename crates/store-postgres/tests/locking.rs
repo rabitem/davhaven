@@ -122,8 +122,8 @@ fn a_binding(n: u128, principal: PrincipalId, calendar: CalendarId, slug: &str) 
         sort_order: None,
         schedule_transp: None,
         hidden: false,
-        created_at: chrono::DateTime::UNIX_EPOCH,
-        updated_at: chrono::DateTime::UNIX_EPOCH,
+        created_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
+        updated_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
         version: 99,
     }
 }

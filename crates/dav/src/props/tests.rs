@@ -1,10 +1,10 @@
 //! Tests of the property catalog: what every kind of resource lists and how each property is written, the
 //! statuses of a request, and the reading of PROPPATCH values.
 
-use chrono::TimeZone;
 use davhaven_app::AppServices;
 use davhaven_app::services::{DeadProperty, InviteView, PrincipalSummary};
 use davhaven_app_fake::AppServicesExt as _;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     BindingId, CalendarId, CalendarUserAddress, InboxItemId, NotificationId, ObjectId, PrincipalId, ScheduleTag,
     SyncToken, Uid,
@@ -23,8 +23,8 @@ fn prop(namespace: &str, local: &str) -> PropertyName {
     PropertyName::new(namespace, local)
 }
 
-fn instant(day: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 3, day, 10, 15, 30).unwrap()
+fn instant(day: u32) -> UtcInstant {
+    UtcInstant::from_fields(2026, 3, day, 10, 15, 30).unwrap()
 }
 
 fn path(text: &str) -> ResourcePath {

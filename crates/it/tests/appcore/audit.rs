@@ -8,7 +8,7 @@ use davhaven_testkit::davhaven_domain::{
     AuditActorKind, CalendarKind, CredentialKind, CredentialRef, ErrorKind, EventType, RequestContext, Scope, ScopeSet,
 };
 use davhaven_testkit::davhaven_wire::AppPasswordCreate;
-use chrono::Duration;
+use davhaven_testkit::time::SignedDuration as Duration;
 
 use super::support::{Fixture, World, fixture, principal_body};
 
@@ -98,9 +98,9 @@ async fn the_audit_log_is_listed_in_pages_with_filters() {
     let Fixture { world, acme, anna, .. } = fixture().await;
     let admin = world.admin(&acme);
     let start = world.now();
-    world.clock.advance(Duration::hours(1));
+    world.clock.advance(Duration::from_hours(1));
     world.user(&acme, "carla").await;
-    world.clock.advance(Duration::hours(1));
+    world.clock.advance(Duration::from_hours(1));
     world
         .services
         .credentials
@@ -173,7 +173,7 @@ async fn the_audit_log_is_listed_in_pages_with_filters() {
     assert_eq!(by_target.items[0].id, created.items[0].id);
     let late = list(
         AuditFilter {
-            since: Some(start + Duration::minutes(90)),
+            since: Some(start + Duration::from_mins(90)),
             ..AuditFilter::default()
         },
         PageRequest::first(),
@@ -186,8 +186,8 @@ async fn the_audit_log_is_listed_in_pages_with_filters() {
     );
     let middle = list(
         AuditFilter {
-            since: Some(start + Duration::minutes(30)),
-            until: Some(start + Duration::minutes(90)),
+            since: Some(start + Duration::from_mins(30)),
+            until: Some(start + Duration::from_mins(90)),
             ..AuditFilter::default()
         },
         PageRequest::first(),
@@ -196,12 +196,12 @@ async fn the_audit_log_is_listed_in_pages_with_filters() {
     .unwrap();
     assert_eq!(middle.items.len(), 1);
     assert_eq!(middle.items[0].action, "principal.created");
-    assert!(middle.items[0].at >= start + Duration::minutes(30));
+    assert!(middle.items[0].at >= start + Duration::from_mins(30));
 
     // Unusable filters.
     let backwards = list(
         AuditFilter {
-            since: Some(start + Duration::hours(2)),
+            since: Some(start + Duration::from_hours(2)),
             until: Some(start),
             ..AuditFilter::default()
         },

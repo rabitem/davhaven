@@ -93,8 +93,8 @@ mod beyond_the_suite {
             hash: vec![7, 8, 9],
             pepper_kid: "k1".to_owned(),
             revoked_at: None,
-            created_at: chrono::DateTime::UNIX_EPOCH,
-            updated_at: chrono::DateTime::UNIX_EPOCH,
+            created_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
+            updated_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
             version: 99,
         }
     }
@@ -116,8 +116,8 @@ mod beyond_the_suite {
             allowed_origins: Vec::new(),
             last_used_at: None,
             revoked_at: None,
-            created_at: chrono::DateTime::UNIX_EPOCH,
-            updated_at: chrono::DateTime::UNIX_EPOCH,
+            created_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
+            updated_at: davhaven_domain::time::UtcInstant::UNIX_EPOCH,
             version: 99,
         }
     }

@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarId, CalendarUserAddress, Classification, CollectionKind, ComponentKind, ContentHash, ETag, ExternalKey,
     ObjectId, ObjectUri, PartStat, PrincipalId, ScheduleTag, StoredObject, TenantId, Uid,
@@ -41,8 +41,10 @@ struct ObjectRow {
     component: String,
     data: String,
     size: i64,
-    first_start: Option<DateTime<Utc>>,
-    last_end: Option<DateTime<Utc>>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    first_start: Option<UtcInstant>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    last_end: Option<UtcInstant>,
     is_recurring: bool,
     is_scheduling: bool,
     organizer_address: Option<String>,
@@ -50,8 +52,10 @@ struct ObjectRow {
     class: String,
     external_key: Option<String>,
     origin: Option<String>,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -210,7 +214,7 @@ async fn insert_object(
     calendar: Uuid,
     owner: Uuid,
     version: &NewVersion,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> Result<(), StoreError> {
     let index = &version.index;
     sqlx::query(
@@ -232,8 +236,8 @@ async fn insert_object(
     .bind(index.component.as_ical())
     .bind(&version.data)
     .bind(to_i64(u64::try_from(version.data.len()).unwrap_or(u64::MAX))?)
-    .bind(index.first_start.map(micros))
-    .bind(index.last_end.map(micros))
+    .bind(index.first_start.map(micros).map(crate::time::PgInstant))
+    .bind(index.last_end.map(micros).map(crate::time::PgInstant))
     .bind(index.is_recurring)
     .bind(index.is_scheduling)
     .bind(index.organizer.as_ref().map(CalendarUserAddress::as_str))
@@ -241,7 +245,7 @@ async fn insert_object(
     .bind(index.class.as_ical())
     .bind(version.external_key.as_ref().map(ExternalKey::as_str))
     .bind(version.origin.as_deref())
-    .bind(now)
+    .bind(crate::time::PgInstant(now))
     .execute(&mut *conn)
     .await
     .db()?;
@@ -254,7 +258,7 @@ async fn update_object(
     tenant: Uuid,
     id: Uuid,
     version: &NewVersion,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> Result<(), StoreError> {
     let index = &version.index;
     sqlx::query(
@@ -273,8 +277,8 @@ async fn update_object(
     .bind(index.component.as_ical())
     .bind(&version.data)
     .bind(to_i64(u64::try_from(version.data.len()).unwrap_or(u64::MAX))?)
-    .bind(index.first_start.map(micros))
-    .bind(index.last_end.map(micros))
+    .bind(index.first_start.map(micros).map(crate::time::PgInstant))
+    .bind(index.last_end.map(micros).map(crate::time::PgInstant))
     .bind(index.is_recurring)
     .bind(index.is_scheduling)
     .bind(index.organizer.as_ref().map(CalendarUserAddress::as_str))
@@ -282,7 +286,7 @@ async fn update_object(
     .bind(index.class.as_ical())
     .bind(version.external_key.as_ref().map(ExternalKey::as_str))
     .bind(version.origin.as_deref())
-    .bind(now)
+    .bind(crate::time::PgInstant(now))
     .execute(&mut *conn)
     .await
     .db()?;
@@ -365,7 +369,7 @@ async fn write_object(
     calendar: Uuid,
     version: NewVersion,
     expected: Expected,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> Result<WriteResult, StoreError> {
     let owner = lock_calendar(conn, tenant, calendar).await?;
     let existing = sqlx::query_as::<_, ExistingRow>(
@@ -424,7 +428,7 @@ async fn delete_object(
     calendar: Uuid,
     uri: &ObjectUri,
     expected: &Expected,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> Result<u64, StoreError> {
     lock_calendar(conn, tenant, calendar).await?;
     let existing = sqlx::query_as::<_, ExistingRow>(
@@ -526,7 +530,7 @@ async fn move_object(
     conn: &mut PgConnection,
     tenant: Uuid,
     request: &MoveTarget<'_>,
-    now: DateTime<Utc>,
+    now: UtcInstant,
 ) -> Result<(u64, u64), StoreError> {
     let mut wanted = vec![request.source, request.target];
     wanted.sort_unstable();
@@ -582,7 +586,7 @@ async fn move_object(
     .bind(request.target)
     .bind(target_owner)
     .bind(request.target_uri.as_str())
-    .bind(now)
+    .bind(crate::time::PgInstant(now))
     .execute(&mut *conn)
     .await
     .db()?;
@@ -664,12 +668,14 @@ impl PgTx {
         // definition and these two conditions mirror it (a test compares them). Rows of the RFC 4791 section 9.9
         // table match when the range end touches the anchor (`end >= DUE`) or the range start equals it.
         if let Some(start) = range.start {
-            query.push(" AND last_end >= ").push_bind(micros(start));
+            query
+                .push(" AND last_end >= ")
+                .push_bind(crate::time::PgInstant(micros(start)));
         }
         if let Some(end) = range.end {
             query
                 .push(" AND (first_start IS NULL OR first_start <= ")
-                .push_bind(micros(end))
+                .push_bind(crate::time::PgInstant(micros(end)))
                 .push(")");
         }
         if let Some(uid) = &filter.uid {

@@ -10,7 +10,7 @@
 //! dates have no zone of their own: [`expand`] reads them as UTC, [`expand_in_zone`] in the zone you give
 //! (CalDAV servers use the calendar's time zone).
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{EventTime, IcalLimits, TimeZoneName};
 
 use crate::error::IcalError;
@@ -25,9 +25,9 @@ pub struct Instance {
     /// The identity of the instance: the `RECURRENCE-ID` it has or would have.
     pub recurrence_id: EventTime,
     /// The start of the instance in UTC.
-    pub start: DateTime<Utc>,
+    pub start: UtcInstant,
     /// The end of the instance in UTC (equal to `start` for zero-length events).
-    pub end: DateTime<Utc>,
+    pub end: UtcInstant,
     /// Whether the instance comes from an override component instead of the recurrence rule.
     pub is_override: bool,
     /// Whether the instance is an all-day instance.
@@ -62,7 +62,7 @@ pub fn expand_in_zone(
     floating_zone: TimeZoneName,
 ) -> Result<Vec<Instance>, IcalError> {
     range.validate_bounded(limits)?;
-    let zones = Zones::for_tree(&calendar.root, Zone::from_tz(floating_zone.tz()));
+    let zones = Zones::for_tree(&calendar.root, Zone::from_name(floating_zone));
     let mut engine = Engine::new(&zones, limits, Budget::new(limits));
     let occurrences = engine.expand(&calendar.root, range)?;
     Ok(occurrences
@@ -84,14 +84,14 @@ fn instance_of(occurrence: &Occurrence, zones: &Zones) -> Instance {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{NaiveDate, TimeZone};
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
     use crate::error::LimitKind;
     use crate::parse::parse;
 
-    fn at(year: i32, month: u32, day: u32, hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, hour, 0, 0).unwrap()
+    fn at(year: i32, month: u32, day: u32, hour: u32) -> UtcInstant {
+        UtcInstant::from_fields(year, month, day, hour, 0, 0).unwrap()
     }
 
     fn calendar(body: &str) -> ParsedCalendar {
@@ -100,7 +100,7 @@ mod tests {
         parse(text.as_bytes(), &IcalLimits::default()).unwrap()
     }
 
-    fn range(start: DateTime<Utc>, end: DateTime<Utc>) -> TimeRange {
+    fn range(start: UtcInstant, end: UtcInstant) -> TimeRange {
         TimeRange::new(Some(start), Some(end))
     }
 
@@ -120,10 +120,9 @@ mod tests {
         assert_eq!(
             found[1].recurrence_id,
             EventTime::Zoned {
-                local: NaiveDate::from_ymd_opt(2027, 3, 8)
+                local: davhaven_domain::time::date(2027, 3, 8)
                     .unwrap()
-                    .and_hms_opt(10, 0, 0)
-                    .unwrap(),
+                    .to_datetime(davhaven_domain::time::hms(10, 0, 0).unwrap()),
                 zone: TimeZoneName::parse("Europe/Berlin").unwrap(),
             }
         );

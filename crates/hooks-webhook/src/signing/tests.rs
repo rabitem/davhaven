@@ -1,4 +1,4 @@
-use chrono::TimeZone;
+use davhaven_domain::time::UtcInstant;
 use proptest::prelude::*;
 
 use super::*;
@@ -20,8 +20,8 @@ fn key(secret: &str) -> SigningKey {
     SigningKey::parse(secret).unwrap()
 }
 
-fn at(timestamp: i64) -> DateTime<Utc> {
-    Utc.timestamp_opt(timestamp, 0).unwrap()
+fn at(timestamp: i64) -> UtcInstant {
+    UtcInstant::from_timestamp(timestamp, 0).unwrap()
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn the_timestamp_must_be_within_five_minutes() {
     assert_eq!(check(sent - 300), Ok(()));
     assert_eq!(check(sent - 301), Err(VerifyError::TooNew));
 
-    let wide = Verifier::new(vec![SigningKey::parse(SPEC_SECRET).unwrap()]).with_tolerance(Duration::hours(1));
+    let wide = Verifier::new(vec![SigningKey::parse(SPEC_SECRET).unwrap()]).with_tolerance(Duration::from_hours(1));
     assert!(
         wide.verify("msg_1", &sent.to_string(), &header, body, at(sent + 3000))
             .is_ok()

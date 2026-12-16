@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarUserAddress, Email, Locale, Principal, PrincipalId, PrincipalKind, PrincipalName, PrincipalStatus,
     SearchCriterion, SearchField, TenantId, TextMatch, TimeZoneName,
@@ -32,10 +32,13 @@ pub(super) struct PrincipalRow {
     timezone: Option<String>,
     external_ref: Option<String>,
     status: String,
-    deleted_at: Option<DateTime<Utc>>,
+    #[sqlx(try_from = "crate::time::Nullable")]
+    deleted_at: Option<UtcInstant>,
     credential_generation: i32,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    created_at: UtcInstant,
+    #[sqlx(try_from = "crate::time::PgInstant")]
+    updated_at: UtcInstant,
     version: i64,
 }
 
@@ -505,9 +508,9 @@ impl PrincipalRepo for PgTx {
                     .bind(principal.timezone.as_ref().map(TimeZoneName::as_str))
                     .bind(principal.external_ref.as_deref())
                     .bind(principal.status.as_str())
-                    .bind(principal.deleted_at.map(micros))
+                    .bind(principal.deleted_at.map(micros).map(crate::time::PgInstant))
                     .bind(principal.credential_generation)
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .fetch_one(&mut *conn)
                     .await
                     .db()?;
@@ -551,8 +554,8 @@ impl PrincipalRepo for PgTx {
                     .bind(principal.timezone.as_ref().map(TimeZoneName::as_str))
                     .bind(principal.external_ref.as_deref())
                     .bind(principal.status.as_str())
-                    .bind(principal.deleted_at.map(micros))
-                    .bind(now)
+                    .bind(principal.deleted_at.map(micros).map(crate::time::PgInstant))
+                    .bind(crate::time::PgInstant(now))
                     .bind(expected_version)
                     .fetch_optional(&mut *conn)
                     .await
@@ -683,7 +686,7 @@ impl PrincipalRepo for PgTx {
                     )
                     .bind(tenant)
                     .bind(id.as_uuid())
-                    .bind(now)
+                    .bind(crate::time::PgInstant(now))
                     .execute(&mut *conn)
                     .await
                     .db()?;

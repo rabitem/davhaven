@@ -1,11 +1,11 @@
-use chrono::TimeZone;
 use davhaven_domain::DomainName;
+use davhaven_domain::time::UtcInstant;
 
 use super::*;
 use crate::outbox::fixture::MetricsCapture;
 
-fn at(seconds: i64) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap() + Duration::seconds(seconds)
+fn at(seconds: i64) -> UtcInstant {
+    UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap() + Duration::from_secs(seconds)
 }
 
 fn mail(per_minute: u32, failures: u32) -> MailConfig {
@@ -334,8 +334,8 @@ fn the_domain_allow_list_matches_domains_and_their_subdomains() {
     }
 }
 
-fn at_millis(millis: i64) -> DateTime<Utc> {
-    at(0) + Duration::milliseconds(millis)
+fn at_millis(millis: i64) -> UtcInstant {
+    at(0) + Duration::from_millis(millis)
 }
 
 #[tokio::test]

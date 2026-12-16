@@ -27,7 +27,7 @@
 use std::collections::HashSet;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     AddressKind, CalendarId, CalendarUserAddress, ErrorKind, IcalLimits, ItipMethod, ObjectUri, Principal, PrincipalId,
     PrincipalStatus, RequestContext, RequestId, Tenant, Uid,
@@ -105,7 +105,7 @@ fn build_job(
     snapshot: &str,
     kind: Kind,
     wires: &[CalendarUserAddress],
-    dtstamp: DateTime<Utc>,
+    dtstamp: UtcInstant,
     limits: &IcalLimits,
 ) -> Result<BuiltJob, IcalError> {
     let calendar = davhaven_ical::parse::parse(snapshot.as_bytes(), limits)?;
@@ -375,8 +375,8 @@ impl OutboxHandler for InternalDeliveryHandler {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
     use davhaven_domain::IcalLimits;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
@@ -389,8 +389,8 @@ mod tests {
         CalendarUserAddress::parse(text).unwrap()
     }
 
-    fn stamp() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 3, 1, 9, 30, 0).unwrap()
+    fn stamp() -> UtcInstant {
+        UtcInstant::from_fields(2027, 3, 1, 9, 30, 0).unwrap()
     }
 
     const REQUEST: Kind = Kind {

@@ -56,8 +56,8 @@
 use std::fmt::Write as _;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, DurationRound as _, Utc};
 use davhaven_domain::settings::MAX_BUSY_TEXT_CHARS;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     Actor, Calendar, CalendarId, Channel, Decision, ETag, EventDuration, FeedMode, IcalLimits, Operation, PrincipalId,
     PrincipalStatus, RequestContext, ScopeSet, StoredObject, Subject, TenantId, TokenId, decide,
@@ -101,7 +101,7 @@ struct Identity<'a> {
     tenant: TenantId,
     mode: FeedMode,
     /// The window, from and to.
-    window: (DateTime<Utc>, DateTime<Utc>),
+    window: (UtcInstant, UtcInstant),
     refresh: &'a EventDuration,
     /// The most objects and bytes a feed holds.
     size: (usize, usize),
@@ -131,7 +131,7 @@ impl Identity<'_> {
         // What renders the document: this build and the time zone database of its `VTIMEZONE` components.
         text(&mut out, "build", env!("CARGO_PKG_VERSION"));
         text(&mut out, "revision", REVISION);
-        text(&mut out, "tzdb", chrono_tz::IANA_TZDB_VERSION);
+        text(&mut out, "tzdb", jiff_tzdb::VERSION.unwrap_or("unknown"));
         let _ = writeln!(out, "tenant={}", self.tenant);
         let _ = writeln!(out, "mode={}", self.mode.as_str());
         let _ = writeln!(
@@ -167,8 +167,8 @@ impl Identity<'_> {
 }
 
 /// The start of the UTC day that contains `time`.
-fn day_start(time: DateTime<Utc>) -> DateTime<Utc> {
-    time.duration_trunc(Duration::days(1)).unwrap_or(time)
+fn day_start(time: UtcInstant) -> UtcInstant {
+    UtcInstant::from_utc(time.civil().date().at(0, 0, 0, 0)).unwrap_or(time)
 }
 
 /// The [`FeedService`] of the application.
@@ -373,7 +373,7 @@ fn used_tzids(block: &Block) -> Vec<String> {
 fn missing_zones(
     events: &[Block],
     zones: &[(String, Block)],
-    window: (DateTime<Utc>, DateTime<Utc>),
+    window: (UtcInstant, UtcInstant),
 ) -> Vec<(String, Block)> {
     let mut added: Vec<(String, Block)> = Vec::new();
     for tzid in events.iter().flat_map(used_tzids) {
@@ -400,7 +400,7 @@ fn missing_zones(
 
 /// Joins the calendars of the members into one document. Every `TZID` the events use comes with a `VTIMEZONE`, the
 /// one the objects carried or, for the time zones of the database, one rendered for `window`.
-fn assemble(name: &str, refresh: &EventDuration, parts: &[String], window: (DateTime<Utc>, DateTime<Utc>)) -> String {
+fn assemble(name: &str, refresh: &EventDuration, parts: &[String], window: (UtcInstant, UtcInstant)) -> String {
     let mut zones: Vec<(String, Block)> = Vec::new();
     let mut events: Vec<Block> = Vec::new();
     for part in parts {
@@ -472,7 +472,7 @@ fn render_blocking(
     members: Vec<Member>,
     render: &Render<'_>,
     limits: &IcalLimits,
-) -> Result<Vec<(String, DateTime<Utc>)>, IcalError> {
+) -> Result<Vec<(String, UtcInstant)>, IcalError> {
     let mut parts = Vec::with_capacity(members.len());
     for member in members {
         render.deadline.check()?;
@@ -587,8 +587,8 @@ impl FeedServiceImpl {
         mode: FeedMode,
         summary: &str,
         salt: &[u8],
-    ) -> AppResult<Vec<(String, DateTime<Utc>)>> {
-        let mut parts: Vec<(String, DateTime<Utc>)> = Vec::with_capacity(members.len());
+    ) -> AppResult<Vec<(String, UtcInstant)>> {
+        let mut parts: Vec<(String, UtcInstant)> = Vec::with_capacity(members.len());
         while !members.is_empty() {
             let chunk: Vec<Member> = members.drain(..members.len().min(CHUNK)).collect();
             let (summary, salt, deadline) = (summary.to_owned(), salt.to_vec(), Deadline::of(&self.core));
@@ -659,8 +659,8 @@ impl FeedService for FeedServiceImpl {
         let deps = self.core.deps();
         let anchor = day_start(deps.clock.now());
         let span = (
-            anchor - Duration::days(i64::from(deps.config.feeds.window_past_days)),
-            anchor + Duration::days(i64::from(deps.config.feeds.window_future_days)),
+            anchor - davhaven_domain::time::days(i64::from(deps.config.feeds.window_past_days)),
+            anchor + davhaven_domain::time::days(i64::from(deps.config.feeds.window_future_days)),
         );
         let window = TimeRange::new(Some(span.0), Some(span.1));
         let max_objects = usize::try_from(deps.config.feeds.max_objects).unwrap_or(usize::MAX);
@@ -742,10 +742,10 @@ mod tests {
 
     const EVENT: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//x//EN\r\nBEGIN:VTIMEZONE\r\nTZID:Europe/Berlin\r\nBEGIN:STANDARD\r\nDTSTART:19701025T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\nEND:STANDARD\r\nEND:VTIMEZONE\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART;TZID=Europe/Berlin:20270301T100000\r\nSUMMARY:One\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
 
-    fn window() -> (DateTime<Utc>, DateTime<Utc>) {
+    fn window() -> (UtcInstant, UtcInstant) {
         (
-            DateTime::from_timestamp(1_790_000_000, 0).unwrap_or_default(),
-            DateTime::from_timestamp(1_830_000_000, 0).unwrap_or_default(),
+            UtcInstant::from_timestamp(1_790_000_000, 0).unwrap_or_default(),
+            UtcInstant::from_timestamp(1_830_000_000, 0).unwrap_or_default(),
         )
     }
 

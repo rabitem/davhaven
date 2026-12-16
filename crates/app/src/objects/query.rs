@@ -424,14 +424,14 @@ fn head_view(located: &Located, head: &ObjectHead) -> ObjectHit {
 
 #[cfg(test)]
 mod tests {
-    use chrono::{TimeZone, Utc};
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
     fn range(start: u32, end: u32) -> IcalRange {
         IcalRange::new(
-            Some(Utc.with_ymd_and_hms(2027, 3, 1, start, 0, 0).unwrap()),
-            Some(Utc.with_ymd_and_hms(2027, 3, 1, end, 0, 0).unwrap()),
+            Some(UtcInstant::from_fields(2027, 3, 1, start, 0, 0).unwrap()),
+            Some(UtcInstant::from_fields(2027, 3, 1, end, 0, 0).unwrap()),
         )
     }
 
@@ -472,7 +472,7 @@ mod tests {
     mod evaluation {
         //! The exact judgment of candidates and the projection of their data.
 
-        use chrono::{DateTime, TimeZone, Utc};
+        use davhaven_domain::time::UtcInstant;
         use davhaven_domain::{
             CalendarId, Classification, ContentHash, ETag, ObjectId, PrincipalId, ScheduleTag, TenantId, Uid,
         };
@@ -484,7 +484,7 @@ mod tests {
         use super::*;
 
         fn stored(uid: &str, data: String, component: ComponentKind) -> StoredObject {
-            let at = DateTime::UNIX_EPOCH;
+            let at = UtcInstant::UNIX_EPOCH;
             StoredObject {
                 id: ObjectId::from_uuid(Uuid::from_u128(1)),
                 tenant_id: TenantId::from_uuid(Uuid::from_u128(2)),
@@ -612,8 +612,8 @@ mod tests {
         fn a_range_and_a_filter_must_both_hold() {
             let data = CalendarDataSpec::default();
             let first_day = IcalRange::new(
-                Some(Utc.with_ymd_and_hms(2027, 3, 1, 0, 0, 0).unwrap()),
-                Some(Utc.with_ymd_and_hms(2027, 3, 2, 0, 0, 0).unwrap()),
+                Some(UtcInstant::from_fields(2027, 3, 1, 0, 0, 0).unwrap()),
+                Some(UtcInstant::from_fields(2027, 3, 2, 0, 0, 0).unwrap()),
             );
             let both = ObjectFilter {
                 range: Some(first_day),
@@ -695,8 +695,8 @@ mod tests {
             assert_eq!(verbatim[0].1.as_deref(), Some(daily.data.as_str()));
 
             let window = IcalRange::new(
-                Some(Utc.with_ymd_and_hms(2027, 3, 2, 0, 0, 0).unwrap()),
-                Some(Utc.with_ymd_and_hms(2027, 3, 4, 0, 0, 0).unwrap()),
+                Some(UtcInstant::from_fields(2027, 3, 2, 0, 0, 0).unwrap()),
+                Some(UtcInstant::from_fields(2027, 3, 4, 0, 0, 0).unwrap()),
             );
             let expanded = evaluate_blocking(
                 vec![daily],

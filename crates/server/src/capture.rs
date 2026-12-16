@@ -259,7 +259,7 @@ impl Capture {
         let sequence = self.sequence.fetch_add(1, Ordering::Relaxed);
         let name = format!(
             "{}-{sequence:06}-{method}-{}.json",
-            now.format("%Y%m%dT%H%M%S%3fZ"),
+            now.strftime("%Y%m%dT%H%M%S%3fZ"),
             status.as_u16()
         );
         let path = self.dir.join(name);
@@ -410,7 +410,7 @@ async fn record(State(capture): State<Arc<Capture>>, request: Request, next: Nex
     put_body(&mut response_part, &response_bytes);
     let document = json!({
         "schema_version": SCHEMA_VERSION,
-        "captured_at": capture.clock.now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        "captured_at": format!("{:.3}", capture.clock.now().0),
         "tenant": slug,
         "request": request_part,
         "response": response_part,

@@ -27,7 +27,7 @@ pub(crate) mod x509;
 use core::fmt;
 use std::path::Path;
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_ports::{PluginError, PortError, ProfileSigner, read_secret_file};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _, RSA_PKCS1_SHA256, RsaKeyPair};
@@ -215,16 +215,16 @@ impl CmsProfileSigner {
     }
 
     /// When the certificate of the signer ends, if it says so in a form that can be read.
-    pub fn not_after(&self) -> Option<DateTime<Utc>> {
+    pub fn not_after(&self) -> Option<UtcInstant> {
         self.certificates.first().and_then(|signer| signer.not_after)
     }
 
     /// What the operator should hear when the certificate of the signer has run out or is about to: devices show a profile
     /// that is signed with an expired certificate as expired. `None` while the certificate is good for more than
     /// [`EXPIRY_WARNING_DAYS`] days (or does not say when it ends).
-    pub fn expiry_warning(&self, now: DateTime<Utc>) -> Option<String> {
+    pub fn expiry_warning(&self, now: UtcInstant) -> Option<String> {
         let end = self.not_after()?;
-        let day = end.format("%Y-%m-%d");
+        let day = end.strftime("%Y-%m-%d");
         if end <= now {
             return Some(format!(
                 "the certificate of `[security.profile_signing]` expired on {day}: devices show the profiles it signs as \
@@ -232,7 +232,7 @@ impl CmsProfileSigner {
                  them at the start)"
             ));
         }
-        let left = end.signed_duration_since(now).num_days();
+        let left = end.duration_since(now).as_hours() / 24;
         (left <= EXPIRY_WARNING_DAYS).then(|| {
             format!(
                 "the certificate of `[security.profile_signing]` expires on {day} (in {left} days); renew it before then \
@@ -282,7 +282,7 @@ impl Pems {
 pub const EXPIRY_WARNING_DAYS: i64 = 14;
 
 impl ProfileSigner for CmsProfileSigner {
-    fn sign(&self, profile: &[u8], at: DateTime<Utc>) -> Result<Vec<u8>, PortError> {
+    fn sign(&self, profile: &[u8], at: UtcInstant) -> Result<Vec<u8>, PortError> {
         if profile.is_empty() {
             return Err(PortError::invalid("the profile is empty"));
         }

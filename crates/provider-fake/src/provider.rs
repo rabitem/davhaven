@@ -99,7 +99,7 @@ impl Provider for FakeProvider {
     }
 }
 
-fn tokens(access: String, expires: chrono::DateTime<chrono::Utc>, refresh: Option<String>) -> OAuthTokens {
+fn tokens(access: String, expires: davhaven_domain::time::UtcInstant, refresh: Option<String>) -> OAuthTokens {
     OAuthTokens {
         access_token: SecretString::from(access),
         refresh_token: refresh.map(SecretString::from),
@@ -248,7 +248,7 @@ impl RemoteCalendarApi for FakeProvider {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Duration;
+    use davhaven_domain::time::SignedDuration as Duration;
     use davhaven_ports::PortErrorKind;
     use davhaven_ports::testing::ManualClock;
 
@@ -379,7 +379,7 @@ mod tests {
         let access = grant.tokens.access_token.clone();
         let refresh = grant.tokens.refresh_token.clone().unwrap();
         assert_eq!(provider.list_calendars(&access).await.unwrap().len(), 1);
-        clock.advance(Duration::hours(2));
+        clock.advance(Duration::from_hours(2));
         assert_eq!(
             provider.list_calendars(&access).await.unwrap_err().kind,
             PortErrorKind::Rejected,

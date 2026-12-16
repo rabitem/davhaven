@@ -641,8 +641,11 @@ mod tests {
         .await
         .unwrap();
         let before = assembly.deps.clock.now();
-        clock.advance(chrono::TimeDelta::hours(1));
-        assert_eq!(assembly.deps.clock.now() - before, chrono::TimeDelta::hours(1));
+        clock.advance(davhaven_domain::time::SignedDuration::from_hours(1));
+        assert_eq!(
+            assembly.deps.clock.now() - before,
+            davhaven_domain::time::SignedDuration::from_hours(1)
+        );
     }
 
     /// What the check of the plugin `probe` saw: the thread of the test, and whether a check ran on it.

@@ -7,7 +7,7 @@
 //! forgotten.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CollectionKey, CollectionKind, ObjectUri, PrincipalId};
 use davhaven_ports::store::MAX_PAGE_LIMIT;
 use davhaven_ports::{Change, ChangeBatch, ChangeKind, ChangeRepo, StoreError, SyncPosition};
@@ -80,7 +80,7 @@ pub(super) struct LogEntry<'a> {
     /// What happened to it.
     pub(super) change: ChangeKind,
     /// When it happened.
-    pub(super) at: DateTime<Utc>,
+    pub(super) at: UtcInstant,
 }
 
 /// Writes the change-log row of the change at its sequence number.
@@ -95,7 +95,7 @@ pub(super) async fn log_change(conn: &mut PgConnection, entry: &LogEntry<'_>) ->
     .bind(entry.seq)
     .bind(entry.uri)
     .bind(entry.change.as_str())
-    .bind(entry.at)
+    .bind(crate::time::PgInstant(entry.at))
     .execute(&mut *conn)
     .await
     .db()?;
@@ -115,7 +115,7 @@ pub(super) struct PrincipalChange<'a> {
     /// What happened to it.
     pub(super) change: ChangeKind,
     /// When it happened.
-    pub(super) at: DateTime<Utc>,
+    pub(super) at: UtcInstant,
 }
 
 /// Advances a principal collection and logs the change in one step; returns the new sequence number.

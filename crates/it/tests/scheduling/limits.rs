@@ -2,7 +2,6 @@
 //! refuse a write, cancellations are exempt, an answer to an organizer outside the tenant is mail as well, and what
 //! was not stored is not counted.
 
-use chrono::Duration;
 use davhaven_testkit::davhaven_app::error::AppError;
 use davhaven_testkit::davhaven_app::services::{
     InvitationResponse, ObjectRef, ObjectSelector, PutOutcome, RecipientStatus, ScheduleStatus,
@@ -11,6 +10,7 @@ use davhaven_testkit::davhaven_domain::{
     CalendarUserAddress, Email, ErrorKind, ItipMethod, PartStat, Precondition, Scope, Uid,
 };
 use davhaven_testkit::davhaven_wire::{AuthVerdict, InboundItipRequest};
+use davhaven_testkit::time::SignedDuration as Duration;
 
 use super::support::{Org, Person, World, answered, meeting, partstat_in, status_in};
 
@@ -94,7 +94,7 @@ async fn the_event_limit_and_the_quotas_never_refuse_a_write_and_the_status_says
     );
 
     // An hour later the organizer may invite again.
-    world.clock.advance(Duration::minutes(61));
+    world.clock.advance(Duration::from_mins(61));
     let two = world
         .put(&ctx, &path("two.ics"), &meeting("two", &anna, &refs(2)).build())
         .await
@@ -253,7 +253,7 @@ async fn answers_by_mail_to_an_organizer_outside_are_limited_like_invitations() 
     assert_eq!(world.mail_jobs(&acme).await.len(), 2);
 
     // The hour passes.
-    world.clock.advance(Duration::minutes(61));
+    world.clock.advance(Duration::from_mins(61));
     answer(&world, &acme, &ben, PartStat::Tentative).await.unwrap();
     assert_eq!(world.mail_jobs(&acme).await.len(), 3);
     world.run_outbox().await;
