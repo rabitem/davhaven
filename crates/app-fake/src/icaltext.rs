@@ -5,7 +5,7 @@
 //! first component, and renders a minimal `VEVENT` from JSON event fields. It does not validate, expand
 //! recurrences or understand time zone definitions.
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use davhaven_domain::time::{CivilDate, CivilTime, UtcInstant};
 use davhaven_domain::{ComponentKind, EventData, EventDuration, EventStatus, EventTime, TimeZoneName, Uid};
 
 const DATE_FORMAT: &str = "%Y%m%d";
@@ -122,13 +122,13 @@ fn parse_time(params: &str, value: &str) -> Option<EventTime> {
     let is_date =
         params.to_ascii_uppercase().contains("VALUE=DATE") && !params.to_ascii_uppercase().contains("DATE-TIME");
     if is_date || value.len() == 8 {
-        return NaiveDate::parse_from_str(value, DATE_FORMAT).ok().map(EventTime::Date);
+        return CivilDate::strptime(DATE_FORMAT, value).ok().map(EventTime::Date);
     }
     if let Some(utc) = value.strip_suffix('Z') {
-        let local = NaiveDateTime::parse_from_str(utc, LOCAL_FORMAT).ok()?;
-        return Some(EventTime::Utc(DateTime::from_naive_utc_and_offset(local, Utc)));
+        let local = CivilTime::strptime(LOCAL_FORMAT, utc).ok()?;
+        return UtcInstant::from_utc(local).map(EventTime::Utc);
     }
-    let local = NaiveDateTime::parse_from_str(value, LOCAL_FORMAT).ok()?;
+    let local = CivilTime::strptime(LOCAL_FORMAT, value).ok()?;
     let zone = params
         .split(';')
         .find_map(|param| param.strip_prefix("TZID="))
@@ -139,10 +139,10 @@ fn parse_time(params: &str, value: &str) -> Option<EventTime> {
 /// Writes a time as a property line.
 fn time_line(name: &str, time: &EventTime) -> String {
     match time {
-        EventTime::Date(date) => format!("{name};VALUE=DATE:{}", date.format(DATE_FORMAT)),
-        EventTime::Floating(local) => format!("{name}:{}", local.format(LOCAL_FORMAT)),
-        EventTime::Zoned { local, zone } => format!("{name};TZID={zone}:{}", local.format(LOCAL_FORMAT)),
-        EventTime::Utc(instant) => format!("{name}:{}Z", instant.format(LOCAL_FORMAT)),
+        EventTime::Date(date) => format!("{name};VALUE=DATE:{}", date.strftime(DATE_FORMAT)),
+        EventTime::Floating(local) => format!("{name}:{}", local.strftime(LOCAL_FORMAT)),
+        EventTime::Zoned { local, zone } => format!("{name};TZID={zone}:{}", local.strftime(LOCAL_FORMAT)),
+        EventTime::Utc(instant) => format!("{name}:{}Z", instant.strftime(LOCAL_FORMAT)),
     }
 }
 
@@ -164,14 +164,14 @@ pub(crate) fn event_data(text: &str) -> EventData {
 }
 
 /// Renders a minimal `VEVENT` from event fields.
-pub(crate) fn render_event(data: &EventData, uid: &Uid, stamp: DateTime<Utc>) -> String {
+pub(crate) fn render_event(data: &EventData, uid: &Uid, stamp: UtcInstant) -> String {
     let mut lines: Vec<String> = vec![
         "BEGIN:VCALENDAR".to_owned(),
         "VERSION:2.0".to_owned(),
         "PRODID:-//Davhaven//app-fake//EN".to_owned(),
         "BEGIN:VEVENT".to_owned(),
         format!("UID:{uid}"),
-        format!("DTSTAMP:{}Z", stamp.format(LOCAL_FORMAT)),
+        format!("DTSTAMP:{}Z", stamp.strftime(LOCAL_FORMAT)),
     ];
     if let Some(summary) = &data.summary {
         lines.push(format!("SUMMARY:{}", escape(summary)));
@@ -232,33 +232,31 @@ END:VEVENT\r\nEND:VCALENDAR\r\n";
     #[test]
     fn times_round_trip_through_the_renderer() {
         let uid = Uid::parse("uid-1").unwrap();
-        let stamp = DateTime::from_naive_utc_and_offset(
-            NaiveDate::from_ymd_opt(2027, 1, 1)
+        let stamp = UtcInstant::from_utc(
+            davhaven_domain::time::date(2027, 1, 1)
                 .unwrap()
-                .and_hms_opt(0, 0, 0)
-                .unwrap(),
-            Utc,
-        );
+                .to_datetime(davhaven_domain::time::hms(0, 0, 0).unwrap()),
+        )
+        .unwrap();
         let times = [
-            EventTime::Date(NaiveDate::from_ymd_opt(2027, 3, 1).unwrap()),
-            EventTime::Utc(DateTime::from_naive_utc_and_offset(
-                NaiveDate::from_ymd_opt(2027, 3, 1)
-                    .unwrap()
-                    .and_hms_opt(10, 0, 0)
-                    .unwrap(),
-                Utc,
-            )),
+            EventTime::Date(davhaven_domain::time::date(2027, 3, 1).unwrap()),
+            EventTime::Utc(
+                UtcInstant::from_utc(
+                    davhaven_domain::time::date(2027, 3, 1)
+                        .unwrap()
+                        .to_datetime(davhaven_domain::time::hms(10, 0, 0).unwrap()),
+                )
+                .unwrap(),
+            ),
             EventTime::Floating(
-                NaiveDate::from_ymd_opt(2027, 3, 1)
+                davhaven_domain::time::date(2027, 3, 1)
                     .unwrap()
-                    .and_hms_opt(10, 0, 0)
-                    .unwrap(),
+                    .to_datetime(davhaven_domain::time::hms(10, 0, 0).unwrap()),
             ),
             EventTime::Zoned {
-                local: NaiveDate::from_ymd_opt(2027, 3, 1)
+                local: davhaven_domain::time::date(2027, 3, 1)
                     .unwrap()
-                    .and_hms_opt(10, 0, 0)
-                    .unwrap(),
+                    .to_datetime(davhaven_domain::time::hms(10, 0, 0).unwrap()),
                 zone: TimeZoneName::parse("Europe/Berlin").unwrap(),
             },
         ];

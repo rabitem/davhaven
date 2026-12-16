@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{AddressKind, CalendarUserAddress, EventData, IcalLimits, ItipMethod};
 use davhaven_ical::IcalError;
 use davhaven_ical::itip::{AttendeeVisibility, MessageScope, MessageSpec, rewrite_addresses};
@@ -39,7 +39,7 @@ pub struct MessageRequest {
     /// The `DTSTAMP` of the message. It is the moment the job was queued and not the time of the send, so that a
     /// retry builds the same message, and a `CANCEL` queued after a `REQUEST` is never older than it
     /// (RFC 5546 section 2.1.5 orders messages of equal `SEQUENCE` by `DTSTAMP`).
-    pub dtstamp: DateTime<Utc>,
+    pub dtstamp: UtcInstant,
     /// The mail address that names the organizer in a `REQUEST` or `CANCEL` whose organizer has none of its own: the
     /// calendar user address of such an organizer (a service account) is an `urn:uuid` or a principal URL, which no mail
     /// client of a guest can use. The address the mail comes from (the tenant's sender address) takes its place, and the
@@ -212,7 +212,7 @@ mod tests {
             recipient: CalendarUserAddress::parse("mailto:guest@example.net").unwrap(),
             replying_attendee: None,
             comment: None,
-            dtstamp: DateTime::UNIX_EPOCH,
+            dtstamp: UtcInstant::UNIX_EPOCH,
             stand_in_organizer: None,
         }
     }

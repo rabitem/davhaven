@@ -20,7 +20,7 @@
 use core::fmt;
 use std::collections::BTreeSet;
 
-use chrono::{DateTime, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use crate::time::{CivilDate, CivilTime, UtcInstant};
 use schemars::JsonSchema;
 use serde::de::Error as _;
 use serde::ser::SerializeMap;
@@ -55,7 +55,7 @@ impl EventTimeError {
 pub struct EventTimeRepr {
     /// An all-day date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub date: Option<NaiveDate>,
+    pub date: Option<CivilDate>,
     /// A date and time of day, local or UTC (see the type documentation).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_time: Option<String>,
@@ -70,18 +70,18 @@ pub struct EventTimeRepr {
 #[schemars(with = "EventTimeRepr")]
 pub enum EventTime {
     /// A calendar date (`VALUE=DATE`): all-day events.
-    Date(NaiveDate),
+    Date(CivilDate),
     /// A local time without a zone: it means the same wall-clock time wherever the viewer is.
-    Floating(NaiveDateTime),
+    Floating(CivilTime),
     /// A local time in an IANA zone.
     Zoned {
         /// The wall-clock time.
-        local: NaiveDateTime,
+        local: CivilTime,
         /// The zone the wall-clock time is in.
         zone: TimeZoneName,
     },
     /// An absolute instant in UTC.
-    Utc(DateTime<Utc>),
+    Utc(UtcInstant),
 }
 
 impl From<EventTime> for EventTimeRepr {
@@ -94,17 +94,17 @@ impl From<EventTime> for EventTimeRepr {
             },
             EventTime::Floating(local) => Self {
                 date: None,
-                date_time: Some(local.format(LOCAL_FORMAT).to_string()),
+                date_time: Some(local.strftime(LOCAL_FORMAT).to_string()),
                 time_zone: None,
             },
             EventTime::Zoned { local, zone } => Self {
                 date: None,
-                date_time: Some(local.format(LOCAL_FORMAT).to_string()),
+                date_time: Some(local.strftime(LOCAL_FORMAT).to_string()),
                 time_zone: Some(zone),
             },
             EventTime::Utc(instant) => Self {
                 date: None,
-                date_time: Some(instant.format(UTC_FORMAT).to_string()),
+                date_time: Some(instant.strftime(UTC_FORMAT).to_string()),
                 time_zone: None,
             },
         }
@@ -118,13 +118,13 @@ impl TryFrom<EventTimeRepr> for EventTime {
         match (repr.date, repr.date_time, repr.time_zone) {
             (Some(date), None, None) => Ok(Self::Date(date)),
             (None, Some(text), zone) => {
-                if let Ok(instant) = DateTime::parse_from_rfc3339(&text) {
+                if let Ok(instant) = UtcInstant::parse(&text) {
                     if zone.is_some() {
                         return Err(EventTimeError("time_zone cannot be combined with a UTC date_time"));
                     }
-                    return Ok(Self::Utc(instant.with_timezone(&Utc)));
+                    return Ok(Self::Utc(instant));
                 }
-                let local = NaiveDateTime::parse_from_str(&text, LOCAL_FORMAT)
+                let local = CivilTime::strptime(LOCAL_FORMAT, &text)
                     .map_err(|_| EventTimeError("date_time must look like 2027-03-01T10:00:00 or end in Z"))?;
                 Ok(zone.map_or(Self::Floating(local), |zone| Self::Zoned { local, zone }))
             }
@@ -143,16 +143,11 @@ impl EventTime {
     /// The instant this time denotes. Floating times and dates (as midnight) are interpreted in
     /// `floating_zone`; a wall-clock time that does not exist (spring-forward gap) yields `None`, an ambiguous
     /// one (fall-back overlap) the earlier instant.
-    pub fn to_utc(&self, floating_zone: TimeZoneName) -> Option<DateTime<Utc>> {
-        let resolve = |local: &NaiveDateTime, zone: TimeZoneName| match zone.tz().from_local_datetime(local) {
-            LocalResult::Single(instant) => Some(instant.with_timezone(&Utc)),
-            LocalResult::Ambiguous(earlier, _) => Some(earlier.with_timezone(&Utc)),
-            LocalResult::None => None,
-        };
+    pub fn to_utc(&self, floating_zone: TimeZoneName) -> Option<UtcInstant> {
         match self {
-            Self::Date(date) => resolve(&date.and_hms_opt(0, 0, 0)?, floating_zone),
-            Self::Floating(local) => resolve(local, floating_zone),
-            Self::Zoned { local, zone } => resolve(local, *zone),
+            Self::Date(date) => floating_zone.resolve_local(date.at(0, 0, 0, 0)),
+            Self::Floating(local) => floating_zone.resolve_local(*local),
+            Self::Zoned { local, zone } => zone.resolve_local(*local),
             Self::Utc(instant) => Some(*instant),
         }
     }
@@ -360,7 +355,7 @@ pub enum AlarmTrigger {
     /// An absolute instant.
     Absolute {
         /// The instant in UTC.
-        at: DateTime<Utc>,
+        at: UtcInstant,
     },
 }
 
@@ -877,25 +872,26 @@ impl fmt::Display for EventTime {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Date(date) => write!(f, "{date}"),
-            Self::Floating(local) => write!(f, "{}", local.format(LOCAL_FORMAT)),
-            Self::Zoned { local, zone } => write!(f, "{} {zone}", local.format(LOCAL_FORMAT)),
-            Self::Utc(instant) => write!(f, "{}", instant.format(UTC_FORMAT)),
+            Self::Floating(local) => write!(f, "{}", local.strftime(LOCAL_FORMAT)),
+            Self::Zoned { local, zone } => write!(f, "{} {zone}", local.strftime(LOCAL_FORMAT)),
+            Self::Utc(instant) => write!(f, "{}", instant.strftime(UTC_FORMAT)),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveTime;
+
+    use crate::time::UtcInstant;
 
     use super::*;
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    fn date(y: i32, m: u32, d: u32) -> CivilDate {
+        crate::time::date(y, m, d).unwrap()
     }
 
-    fn local(y: i32, m: u32, d: u32, h: u32, min: u32) -> NaiveDateTime {
-        date(y, m, d).and_time(NaiveTime::from_hms_opt(h, min, 0).unwrap())
+    fn local(y: i32, m: u32, d: u32, h: u32, min: u32) -> CivilTime {
+        date(y, m, d).to_datetime(crate::time::hms(h, min, 0).unwrap())
     }
 
     fn zone(name: &str) -> TimeZoneName {
@@ -922,7 +918,7 @@ mod tests {
                 r#"{"date_time":"2027-03-01T10:00:00","time_zone":"Europe/Berlin"}"#,
             ),
             (
-                EventTime::Utc(Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap()),
+                EventTime::Utc(UtcInstant::from_fields(2027, 3, 1, 9, 0, 0).unwrap()),
                 r#"{"date_time":"2027-03-01T09:00:00Z"}"#,
             ),
         ];
@@ -937,7 +933,7 @@ mod tests {
         let parsed = time_json(r#"{"date_time":"2027-03-01T11:00:00+02:00"}"#).unwrap();
         assert_eq!(
             parsed,
-            EventTime::Utc(Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap())
+            EventTime::Utc(UtcInstant::from_fields(2027, 3, 1, 9, 0, 0).unwrap())
         );
     }
 
@@ -980,7 +976,7 @@ mod tests {
         };
         assert_eq!(
             summer.to_utc(utc),
-            Some(Utc.with_ymd_and_hms(2027, 7, 1, 8, 0, 0).unwrap())
+            Some(UtcInstant::from_fields(2027, 7, 1, 8, 0, 0).unwrap())
         );
         let winter = EventTime::Zoned {
             local: local(2027, 1, 1, 10, 0),
@@ -988,26 +984,26 @@ mod tests {
         };
         assert_eq!(
             winter.to_utc(utc),
-            Some(Utc.with_ymd_and_hms(2027, 1, 1, 9, 0, 0).unwrap())
+            Some(UtcInstant::from_fields(2027, 1, 1, 9, 0, 0).unwrap())
         );
         let floating = EventTime::Floating(local(2027, 7, 1, 10, 0));
         assert_eq!(
             floating.to_utc(berlin),
-            Some(Utc.with_ymd_and_hms(2027, 7, 1, 8, 0, 0).unwrap())
+            Some(UtcInstant::from_fields(2027, 7, 1, 8, 0, 0).unwrap())
         );
         assert_eq!(
             floating.to_utc(utc),
-            Some(Utc.with_ymd_and_hms(2027, 7, 1, 10, 0, 0).unwrap())
+            Some(UtcInstant::from_fields(2027, 7, 1, 10, 0, 0).unwrap())
         );
         let day = EventTime::Date(date(2027, 7, 1));
         assert_eq!(
             day.to_utc(berlin),
-            Some(Utc.with_ymd_and_hms(2027, 6, 30, 22, 0, 0).unwrap())
+            Some(UtcInstant::from_fields(2027, 6, 30, 22, 0, 0).unwrap())
         );
-        let instant = EventTime::Utc(Utc.with_ymd_and_hms(2027, 7, 1, 5, 0, 0).unwrap());
+        let instant = EventTime::Utc(UtcInstant::from_fields(2027, 7, 1, 5, 0, 0).unwrap());
         assert_eq!(
             instant.to_utc(berlin),
-            Some(Utc.with_ymd_and_hms(2027, 7, 1, 5, 0, 0).unwrap())
+            Some(UtcInstant::from_fields(2027, 7, 1, 5, 0, 0).unwrap())
         );
         // 2027-03-28 02:30 does not exist in Berlin (clocks jump from 02:00 to 03:00).
         let gap = EventTime::Zoned {
@@ -1022,7 +1018,7 @@ mod tests {
         };
         assert_eq!(
             overlap.to_utc(utc),
-            Some(Utc.with_ymd_and_hms(2027, 10, 31, 0, 30, 0).unwrap())
+            Some(UtcInstant::from_fields(2027, 10, 31, 0, 30, 0).unwrap())
         );
         assert!(day.is_date());
         assert!(!floating.is_date());
@@ -1369,7 +1365,7 @@ mod tests {
                 EventAlarm {
                     action: AlarmAction::Audio,
                     trigger: AlarmTrigger::Absolute {
-                        at: Utc.with_ymd_and_hms(2027, 3, 1, 8, 0, 0).unwrap(),
+                        at: UtcInstant::from_fields(2027, 3, 1, 8, 0, 0).unwrap(),
                     },
                     description: None,
                 },
@@ -1482,7 +1478,7 @@ mod tests {
             "2027-03-01T10:00:00 Europe/Berlin"
         );
         assert_eq!(
-            EventTime::Utc(Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap()).to_string(),
+            EventTime::Utc(UtcInstant::from_fields(2027, 3, 1, 9, 0, 0).unwrap()).to_string(),
             "2027-03-01T09:00:00Z"
         );
     }

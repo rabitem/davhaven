@@ -36,6 +36,8 @@
 
 #![forbid(unsafe_code)]
 
+pub use davhaven_domain::time;
+
 pub mod app;
 pub mod busy;
 pub mod capture;

@@ -9,7 +9,7 @@
 //!
 //! The JSON is flat: `{"id": "...", "etag": "...", "summary": "Standup", "start": {...}, ...}`.
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarId, ETag, EventData, ExternalKey, ObjectId, ObjectUri, ScheduleTag};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -50,10 +50,10 @@ pub struct EventView {
     pub dav_url: Option<Url>,
     /// When the object was created. Read-only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub created_at: Option<DateTime<Utc>>,
+    pub created_at: Option<UtcInstant>,
     /// When the object was last changed. Read-only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<UtcInstant>,
     /// The event fields.
     #[serde(flatten)]
     pub data: EventData,

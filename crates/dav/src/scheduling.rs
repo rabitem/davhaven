@@ -628,9 +628,9 @@ mod tests {
 
     #[test]
     fn the_item_a_client_fetches_by_multiget_has_its_entity_tag_and_its_message() {
-        use chrono::{TimeZone, Utc};
         use davhaven_app::AppServices;
         use davhaven_app_fake::AppServicesExt as _;
+        use davhaven_domain::time::UtcInstant;
         use davhaven_domain::{ETag, InboxItemId};
         use uuid::Uuid;
 
@@ -648,7 +648,7 @@ mod tests {
                 davhaven_domain::CalendarKind::Personal,
                 davhaven_domain::ResourceKind::InboxItem,
             ),
-            created_at: Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap(),
+            created_at: UtcInstant::from_fields(2027, 3, 1, 9, 0, 0).unwrap(),
         };
         let services = AppServices::fake();
         let prefixes = Prefixes::default();

@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use calcard::icalendar::ICalendarEntry;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     AlarmAction, AlarmRelated, AlarmTrigger, EventAlarm, EventAttendee, EventData, EventField, EventOrganizer,
     Recurrence,
@@ -67,7 +67,7 @@ pub fn merge_event(
         Some(calendar) => calendar.root.clone(),
         None => new_root()?,
     };
-    let floating = Zone::from_tz(context.default_zone.tz());
+    let floating = Zone::from_name(context.default_zone);
     let zones = Zones::for_tree(&root, floating.clone());
     let index = target_component(&mut root, patch, context, &zones)?;
     {
@@ -106,8 +106,8 @@ pub(super) fn new_root() -> Result<Node, IcalError> {
     Ok(root)
 }
 
-pub(super) fn stamp(node: &mut Node, now: DateTime<Utc>, created: bool) -> Result<(), IcalError> {
-    let value = now.naive_utc();
+pub(super) fn stamp(node: &mut Node, now: UtcInstant, created: bool) -> Result<(), IcalError> {
+    let value = now.civil();
     node.set(entry_for_moment("DTSTAMP", &Moment::Utc(value))?);
     node.set(entry_for_moment("LAST-MODIFIED", &Moment::Utc(value))?);
     if created {
@@ -429,7 +429,7 @@ fn alarm_node(alarm: &EventAlarm, fallback: &str) -> Result<Node, IcalError> {
             };
             format!("TRIGGER{related}:{}", offset.as_str())
         }
-        AlarmTrigger::Absolute { at } => format!("TRIGGER;VALUE=DATE-TIME:{}Z", at.naive_utc().format("%Y%m%dT%H%M%S")),
+        AlarmTrigger::Absolute { at } => format!("TRIGGER;VALUE=DATE-TIME:{}Z", at.civil().strftime("%Y%m%dT%H%M%S")),
     };
     node.entries.push(entry_from_line(&trigger)?);
     let description = alarm

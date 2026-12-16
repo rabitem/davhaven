@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     ApiToken, AppPassword, CalendarId, CalendarUserAddress, CredentialId, CredentialKind, FeedToken, ObjectId,
     PartStat, PrincipalId, RsvpToken, TokenId, TokenKind,
@@ -57,12 +57,7 @@ fn rsvp_prefix_taken(state: &State, prefix: &str) -> bool {
 }
 
 /// Stamps a revocation unless the credential is revoked already.
-fn revoke(
-    revoked_at: &mut Option<DateTime<Utc>>,
-    updated_at: &mut DateTime<Utc>,
-    version: &mut i64,
-    now: DateTime<Utc>,
-) {
+fn revoke(revoked_at: &mut Option<UtcInstant>, updated_at: &mut UtcInstant, version: &mut i64, now: UtcInstant) {
     if revoked_at.is_none() {
         *revoked_at = Some(now);
         *updated_at = now;
@@ -324,7 +319,7 @@ impl CredentialRepo for MemTx {
 
     async fn touch_last_used(&mut self, uses: &[CredentialUse]) -> Result<u64, StoreError> {
         observed!("credentials.touch_last_used", {
-            let mut latest: BTreeMap<(CredentialKind, Uuid), DateTime<Utc>> = BTreeMap::new();
+            let mut latest: BTreeMap<(CredentialKind, Uuid), UtcInstant> = BTreeMap::new();
             for used in uses {
                 let at = micros(used.at);
                 latest
@@ -525,7 +520,7 @@ impl RsvpRepo for MemTx {
 /// Revokes the not yet revoked tokens that match and returns how many were revoked.
 fn revoke_matching<'a>(
     tokens: impl Iterator<Item = &'a mut RsvpToken>,
-    now: DateTime<Utc>,
+    now: UtcInstant,
     matches: impl Fn(&RsvpToken) -> bool,
 ) -> u64 {
     let mut revoked = 0;

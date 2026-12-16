@@ -565,8 +565,8 @@ impl WebhookService for WebhookServiceImpl {
         // the row says; it shows in that nothing touched the row for twice the longest backoff, which an attempt
         // in progress always does.
         let now = deps.clock.now();
-        let longest_pause =
-            chrono::Duration::from_std(deps.config.outbox.backoff_max).unwrap_or(chrono::Duration::hours(1));
+        let longest_pause = davhaven_domain::time::SignedDuration::try_from(deps.config.outbox.backoff_max)
+            .unwrap_or(davhaven_domain::time::SignedDuration::from_hours(1));
         let stalled = original.status == OutboxStatus::Dead && now - record.at > longest_pause * 2;
         let attempted = matches!(
             record.status,

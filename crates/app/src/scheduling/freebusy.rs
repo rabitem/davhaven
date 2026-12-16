@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{Duration, NaiveTime};
+use davhaven_domain::time::{SignedDuration as Duration, WallTime};
 use davhaven_domain::{
     AccessFacts, CalendarKind, CalendarUserAddress, CuType, Operation, Principal, PrincipalId, PrincipalKind,
     RequestContext, ResourcePath, Tenant, TimeZoneName,
@@ -261,13 +261,13 @@ impl SchedulingServiceImpl {
             .await?;
         tx.commit().await?;
         let busy = union(lists);
-        let hours: Option<(NaiveTime, NaiveTime)> = request.working_hours.map(|hours| (hours.start, hours.end));
+        let hours: Option<(WallTime, WallTime)> = request.working_hours.map(|hours| (hours.start, hours.end));
         let windows = working_windows((start, end), hours, zone);
         let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
         let mut found = free_slots(
             &busy,
             &windows,
-            Duration::minutes(i64::from(request.duration_minutes)),
+            Duration::from_mins(i64::from(request.duration_minutes)),
             wanted,
         );
         let truncated = found.len() > wanted;

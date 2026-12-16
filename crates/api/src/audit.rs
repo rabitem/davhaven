@@ -1,9 +1,9 @@
 //! Audit event resources.
 
 use axum::extract::State;
-use chrono::{DateTime, Utc};
 use davhaven_app::services::AuditFilter;
 use davhaven_domain::TenantSlug;
+use davhaven_domain::time::UtcInstant;
 use davhaven_http::{Authenticated, EdgeProblem};
 use davhaven_wire::{AuditEventView, Page};
 use serde::Deserialize;
@@ -30,10 +30,10 @@ pub(crate) struct AuditQuery {
     target: Option<String>,
     /// Only events at or after this instant (RFC 3339, written with `Z`; encode `+` as `%2B`).
     #[param(value_type = Option<String>, format = DateTime)]
-    since: Option<DateTime<Utc>>,
+    since: Option<UtcInstant>,
     /// Only events before this instant (RFC 3339).
     #[param(value_type = Option<String>, format = DateTime)]
-    until: Option<DateTime<Utc>>,
+    until: Option<UtcInstant>,
 }
 
 /// Lists the audit events of a tenant.

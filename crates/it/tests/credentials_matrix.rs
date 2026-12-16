@@ -25,12 +25,12 @@
     reason = "the helpers of an integration test crate are not covered by allow-unwrap-in-tests"
 )]
 
-use chrono::Duration;
 use davhaven_testkit::davhaven_domain::{AppPasswordText, CredentialKind, TokenText};
 use davhaven_testkit::davhaven_fixtures::{ActorRole, Attendee, CalendarRole, EventBuilder, Organizer, When};
 use davhaven_testkit::davhaven_ports::Clock as _;
 use davhaven_testkit::matrix::{CredentialExpectation, CredentialState, CredentialType, Expectations, Surface};
 use davhaven_testkit::scheduling::text::rsvp_tokens_in;
+use davhaven_testkit::time::SignedDuration as Duration;
 use davhaven_testkit::{Actor, TestApp, TestAppError, TestResponse};
 use serde_json::{Value, json};
 
@@ -136,10 +136,10 @@ async fn issue_rsvp_token(app: &TestApp) -> Result<Issued, String> {
 async fn issue(
     app: &TestApp,
     kind: CredentialType,
-    expires: Option<chrono::DateTime<chrono::Utc>>,
+    expires: Option<davhaven_testkit::time::UtcInstant>,
 ) -> Result<Issued, String> {
     let admin = app.api(&app.token(ActorRole::TenantToken).map_err(|e| e.to_string())?);
-    let expires = expires.map(|at| at.to_rfc3339());
+    let expires = expires.map(davhaven_testkit::time::UtcInstant::to_rfc3339);
     match kind {
         CredentialType::AppPassword => {
             let response = admin
@@ -467,7 +467,7 @@ async fn run(
                 }
                 // A fresh application per credential and state: the states change the world.
                 let app = TestApp::builder().build().await.unwrap();
-                let expires = (*state == CredentialState::Expired).then(|| app.clock().now() + Duration::hours(1));
+                let expires = (*state == CredentialState::Expired).then(|| app.clock().now() + Duration::from_hours(1));
                 let label = format!("{kind} {state}{}", if warm { " (warm cache)" } else { "" });
                 let issued = match issue(&app, *kind, expires).await {
                     Ok(issued) => issued,
@@ -496,9 +496,9 @@ async fn run(
                 if *state == CredentialState::Expired {
                     // An RSVP link outlives the event it invites to by seven days; the others expire after an hour.
                     app.advance(if *kind == CredentialType::RsvpToken {
-                        Duration::days(400)
+                        davhaven_testkit::time::days(400)
                     } else {
-                        Duration::hours(2)
+                        Duration::from_hours(2)
                     });
                 }
                 let Some(presented) = produce(&app, *kind, &issued, *state).await else {

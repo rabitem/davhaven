@@ -3,7 +3,7 @@
 //! A grant gives a user, a group or a service principal access to a calendar. API grants are effective immediately (`accepted`);
 //! grants created by CalendarServer sharing from a client start as `pending` until the sharee answers.
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarId, CalendarSlug, GrantAccess, GrantId, GrantSource, GrantStatus, PrincipalId, PrincipalName,
 };
@@ -42,9 +42,11 @@ pub struct GrantView {
     /// `false` for a grant a client created.
     pub required: bool,
     /// When the grant was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
     /// When the grant was last changed.
-    pub updated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: UtcInstant,
     /// The optimistic concurrency counter; the `ETag` is derived from it.
     pub version: i64,
 }

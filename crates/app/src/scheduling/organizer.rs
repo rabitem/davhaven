@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::Duration;
+use davhaven_domain::time::SignedDuration as Duration;
 use davhaven_domain::{
     Calendar, CalendarId, CalendarUserAddress, Channel, ErrorKind, EventTime, ItipMethod, ObjectIndex, PartStat,
     Precondition, Principal, PrincipalId, RequestContext, Scope, Tenant, Uid,
@@ -25,7 +25,7 @@ use crate::objects::{ScheduleTagPlan, ScheduledWrite, WriteFacts};
 use crate::services::{RecipientStatus, ScheduleStatus};
 
 /// How far ahead a recurring request is examined for a resource's answer.
-const RESOURCE_HORIZON: Duration = Duration::days(366);
+const RESOURCE_HORIZON: Duration = davhaven_domain::time::days(366);
 
 /// One attendee the write touches.
 #[derive(Debug, Clone)]
@@ -513,7 +513,7 @@ impl Scheduler {
             return Ok(None);
         };
         let recurring = inputs.index.is_recurring;
-        let one_second = Duration::seconds(1);
+        let one_second = Duration::from_secs(1);
         let last = inputs
             .index
             .last_end

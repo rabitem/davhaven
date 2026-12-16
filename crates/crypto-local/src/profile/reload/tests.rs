@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use chrono::{Duration as Span, TimeZone as _};
+use davhaven_domain::time::{SignedDuration as Span, UtcInstant};
 use davhaven_port_tests::profile_signer;
 
 use super::*;
@@ -18,17 +18,17 @@ use crate::testing::{Identity, KeyKind, identity, identity_ending, identity_with
 
 const PROFILE: &[u8] = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict/></plist>";
 
-fn at(year: i32, month: u32, day: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(year, month, day, 0, 0, 0).unwrap()
+fn at(year: i32, month: u32, day: u32) -> UtcInstant {
+    UtcInstant::from_fields(year, month, day, 0, 0, 0).unwrap()
 }
 
 /// The moment the tests start: after the certificates were issued, before every certificate of the tests ends.
-fn start() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 1, 12, 10, 0, 0).unwrap()
+fn start() -> UtcInstant {
+    UtcInstant::from_fields(2027, 1, 12, 10, 0, 0).unwrap()
 }
 
 fn minute() -> Span {
-    Span::minutes(1)
+    Span::from_mins(1)
 }
 
 /// The certificate of the signer in `identity`, as DER.
@@ -135,7 +135,7 @@ fn a_renewed_certificate_is_picked_up_at_the_next_check() {
 
     deployment.renew(&new);
     assert_eq!(
-        signer.refresh(start() + Span::seconds(30)),
+        signer.refresh(start() + Span::from_secs(30)),
         Refresh::NotDue,
         "a check a minute after the last one, not before"
     );
@@ -308,7 +308,7 @@ fn a_certificate_that_has_ended_is_not_taken_but_one_that_ends_soon_is() {
         "the gauge keeps the certificate in use"
     );
 
-    let soon = identity_ending(KeyKind::Rsa, "soon", start() + Span::days(1)).unwrap();
+    let soon = identity_ending(KeyKind::Rsa, "soon", start() + davhaven_domain::time::days(1)).unwrap();
     deployment.renew(&soon);
     assert!(
         matches!(
@@ -414,24 +414,24 @@ fn the_clock_that_is_given_paces_the_checks() {
     let first = start();
     assert_eq!(signer.refresh(first), Refresh::Unchanged);
     // A minute, less the tolerance that keeps a clock that stepped back by a second from doubling the delay.
-    for sooner in [first, first + Span::milliseconds(54_999)] {
+    for sooner in [first, first + Span::from_millis(54_999)] {
         assert_eq!(signer.refresh(sooner), Refresh::NotDue, "{sooner}");
     }
-    assert_eq!(signer.refresh(first + Span::seconds(55)), Refresh::Unchanged);
+    assert_eq!(signer.refresh(first + Span::from_secs(55)), Refresh::Unchanged);
     assert_eq!(
-        signer.refresh(first + Span::seconds(55) + Span::seconds(54)),
+        signer.refresh(first + Span::from_secs(55) + Span::from_secs(54)),
         Refresh::NotDue,
         "the interval counts from the last check"
     );
     assert_eq!(
-        signer.refresh(first + Span::seconds(55) + Span::seconds(55)),
+        signer.refresh(first + Span::from_secs(55) + Span::from_secs(55)),
         Refresh::Unchanged
     );
     // The clock went back (it was set, or the host was restored): a check is due at once instead of after the clock has
     // caught up with the time of the last one.
-    assert_eq!(signer.refresh(first - Span::hours(1)), Refresh::Unchanged);
+    assert_eq!(signer.refresh(first - Span::from_hours(1)), Refresh::Unchanged);
     assert_eq!(
-        signer.refresh(first - Span::hours(1) + Span::seconds(1)),
+        signer.refresh(first - Span::from_hours(1) + Span::from_secs(1)),
         Refresh::NotDue
     );
 }

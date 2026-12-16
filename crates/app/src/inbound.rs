@@ -45,9 +45,9 @@ mod reason;
 use std::fmt::Write as _;
 use std::time::Duration;
 
-use chrono::TimeDelta;
 use davhaven_domain::audit::InboundItipAudit;
 use davhaven_domain::events::SchedulingReplyPayload;
+use davhaven_domain::time::SignedDuration as TimeDelta;
 use davhaven_domain::{
     AdminOperation, AuditEvent, CalendarId, CalendarUserAddress, CuType, EventData, EventPayload, EventType, InboxItem,
     InboxItemId, ItipMethod, MediaType, ObjectId, ObjectUri, Principal, PrincipalId, PrincipalStatus, RequestContext,
@@ -89,7 +89,7 @@ const DEFAULT_WAIT: Duration = Duration::from_secs(60);
 const MAX_MESSAGE_ID_CHARS: usize = 998;
 
 /// How long the `Message-ID` of a message that was dealt with is remembered.
-const DEDUPLICATION_WINDOW: TimeDelta = TimeDelta::hours(24);
+const DEDUPLICATION_WINDOW: TimeDelta = TimeDelta::from_hours(24);
 
 /// The inbound iTIP use case (see the module documentation).
 #[derive(Debug, Clone)]

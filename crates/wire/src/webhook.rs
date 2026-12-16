@@ -7,7 +7,7 @@
 
 use core::fmt;
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{AuditActor, DeliveryId, Envelope, EventId, EventType, TenantId, WebhookId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -40,11 +40,14 @@ pub struct WebhookView {
     pub disabled_reason: Option<String>,
     /// When the signing secret was last rotated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secret_rotated_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub secret_rotated_at: Option<UtcInstant>,
     /// When the subscription was created.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
     /// When the subscription was last changed.
-    pub updated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: UtcInstant,
     /// The optimistic concurrency counter; the `ETag` is derived from it.
     pub version: i64,
 }
@@ -99,7 +102,8 @@ pub struct WebhookSecretRotated {
     /// The new signing secret `whsec_{base64}`.
     pub secret: String,
     /// When the secret was rotated.
-    pub rotated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub rotated_at: UtcInstant,
 }
 
 impl fmt::Debug for WebhookSecretRotated {
@@ -148,7 +152,8 @@ pub struct DeliveryView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
     /// When the delivery was last attempted or scheduled.
-    pub at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub at: UtcInstant,
 }
 
 /// The body of a webhook request: the domain event envelope with the payload as free JSON, because the payload
@@ -168,7 +173,8 @@ pub struct WebhookEnvelope {
     #[schema(value_type = Uuid)]
     pub tenant: TenantId,
     /// When the change was committed.
-    pub occurred_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub occurred_at: UtcInstant,
     /// Who caused the event.
     #[schema(schema_with = crate::schema::audit_actor)]
     pub actor: AuditActor,
@@ -214,7 +220,7 @@ mod tests {
     fn secrets_are_not_debug_printed() {
         let rotated = WebhookSecretRotated {
             secret: "whsec_TOPSECRET".to_owned(),
-            rotated_at: DateTime::UNIX_EPOCH,
+            rotated_at: UtcInstant::UNIX_EPOCH,
         };
         assert!(!format!("{rotated:?}").contains("TOPSECRET"));
     }
@@ -225,7 +231,7 @@ mod tests {
             EventId::parse("018f3c1e-7b2a-7c3d-9e4f-000000000001").unwrap(),
             EventType::PrincipalCreated,
             TenantId::parse("018f3c1e-7b2a-7c3d-9e4f-000000000002").unwrap(),
-            DateTime::UNIX_EPOCH,
+            UtcInstant::UNIX_EPOCH,
             AuditActor::system(),
             EventPayload::Principal(PrincipalPayload {
                 principal: PrincipalId::parse("018f3c1e-7b2a-7c3d-9e4f-000000000003").unwrap(),

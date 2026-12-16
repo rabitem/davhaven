@@ -7,7 +7,7 @@
 
 use calcard::common::PartialDateTime;
 use calcard::icalendar::{ICalendarFreeBusyType, ICalendarParameter, ICalendarPeriod, ICalendarValue};
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarUserAddress, IcalLimits, ItipMethod, PartStat, TimeZoneName, Uid};
 
 use crate::calendar::{
@@ -41,9 +41,9 @@ pub enum BusyKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BusyPeriod {
     /// The inclusive start.
-    pub start: DateTime<Utc>,
+    pub start: UtcInstant,
     /// The exclusive end.
-    pub end: DateTime<Utc>,
+    pub end: UtcInstant,
     /// The kind of busy time.
     pub kind: BusyKind,
 }
@@ -130,7 +130,7 @@ fn busy_periods_impl(
     let mut compact_at = COMPACT_AT;
     for calendar in calendars {
         let root = &calendar.root;
-        let zones = Zones::for_tree(root, Zone::from_tz(floating_zone.tz()));
+        let zones = Zones::for_tree(root, Zone::from_name(floating_zone));
         let mut engine = Engine::new(&zones, limits, budget)
             .with_steps(steps)
             .without_instance_limit();
@@ -205,9 +205,9 @@ pub struct FreeBusyRequest {
     /// The `ATTENDEE`s: whose busy time is asked, each once, in order of appearance.
     pub attendees: Vec<CalendarUserAddress>,
     /// `DTSTART`.
-    pub start: DateTime<Utc>,
+    pub start: UtcInstant,
     /// `DTEND`.
-    pub end: DateTime<Utc>,
+    pub end: UtcInstant,
 }
 
 /// Reads the request of an iTIP message that passed [`parse_message`](crate::itip::parse_message): a `REQUEST`
@@ -249,7 +249,7 @@ pub fn read_request(message: &ItipMessage) -> Result<FreeBusyRequest, IcalError>
         return Err(IcalError::invalid("the free-busy request names nobody to ask"));
     }
     let utc = |name: &Prop, what: &'static str| match node.first(name).and_then(entry_moment) {
-        Some(Moment::Utc(at)) => Ok(at.and_utc()),
+        Some(Moment::Utc(at)) => UtcInstant::from_utc(at).ok_or_else(|| IcalError::invalid(what)),
         _ => Err(IcalError::invalid(what)),
     };
     Ok(FreeBusyRequest {
@@ -288,13 +288,13 @@ pub struct FreeBusyReport {
     /// The busy periods inside the range.
     pub periods: Vec<BusyPeriod>,
     /// The `DTSTAMP` of the answer (from the `Clock`).
-    pub dtstamp: DateTime<Utc>,
+    pub dtstamp: UtcInstant,
     /// The `UID` of the answer (from the `IdGenerator`).
     pub uid: Uid,
 }
 
 fn period_value(period: &BusyPeriod) -> Option<ICalendarValue> {
-    let part = |at: DateTime<Utc>| -> Option<PartialDateTime> { partial_from_local(at.naive_utc(), true, true) };
+    let part = |at: UtcInstant| -> Option<PartialDateTime> { partial_from_local(at.civil(), true, true) };
     Some(ICalendarValue::Period(ICalendarPeriod::Range {
         start: part(period.start)?,
         end: part(period.end)?,
@@ -328,7 +328,7 @@ pub fn render_freebusy(report: &FreeBusyReport) -> Result<String, IcalError> {
 pub fn render_collection_freebusy(
     range: &TimeRange,
     periods: &[BusyPeriod],
-    dtstamp: DateTime<Utc>,
+    dtstamp: UtcInstant,
     uid: &Uid,
 ) -> Result<String, IcalError> {
     freebusy_calendar(None, None, range, periods, dtstamp, uid)
@@ -339,7 +339,7 @@ fn freebusy_calendar(
     attendee: Option<&CalendarUserAddress>,
     range: &TimeRange,
     periods: &[BusyPeriod],
-    dtstamp: DateTime<Utc>,
+    dtstamp: UtcInstant,
     uid: &Uid,
 ) -> Result<String, IcalError> {
     let (Some(from), Some(until)) = (range.start, range.end) else {
@@ -372,10 +372,10 @@ fn freebusy_calendar(
     }
     freebusy
         .entries
-        .push(moment_entry(Prop::Dtstart, &Moment::Utc(from.naive_utc())).ok_or_else(out_of_range)?);
+        .push(moment_entry(Prop::Dtstart, &Moment::Utc(from.civil())).ok_or_else(out_of_range)?);
     freebusy
         .entries
-        .push(moment_entry(Prop::Dtend, &Moment::Utc(until.naive_utc())).ok_or_else(out_of_range)?);
+        .push(moment_entry(Prop::Dtend, &Moment::Utc(until.civil())).ok_or_else(out_of_range)?);
     for kind in [BusyKind::Busy, BusyKind::BusyTentative, BusyKind::BusyUnavailable] {
         let values: Vec<ICalendarValue> = periods
             .iter()
@@ -403,13 +403,13 @@ fn freebusy_calendar(
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
     use crate::parse::parse;
 
-    fn at(day: u32, hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 3, day, hour, 0, 0).unwrap()
+    fn at(day: u32, hour: u32) -> UtcInstant {
+        UtcInstant::from_fields(2027, 3, day, hour, 0, 0).unwrap()
     }
 
     fn calendar(body: &str) -> ParsedCalendar {
@@ -474,7 +474,7 @@ mod tests {
             found,
             vec![BusyPeriod {
                 start: at(1, 10),
-                end: Utc.with_ymd_and_hms(2027, 3, 1, 13, 30, 0).unwrap(),
+                end: UtcInstant::from_fields(2027, 3, 1, 13, 30, 0).unwrap(),
                 kind: BusyKind::Busy
             }]
         );

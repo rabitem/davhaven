@@ -20,8 +20,8 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, TimeDelta, Utc};
 use davhaven_domain::index::FLOATING_PADDING_HOURS;
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use davhaven_domain::{AttendeeRef, CalendarUserAddress, Classification, IcalLimits, ObjectIndex, Transparency};
 
 use crate::calendar::{
@@ -36,7 +36,7 @@ use crate::validate::ValidatedObject;
 use crate::zones::{Zone, Zones};
 
 /// The first start and the last end of an object.
-type Bounds = (Option<DateTime<Utc>>, Option<DateTime<Utc>>);
+type Bounds = (Option<UtcInstant>, Option<UtcInstant>);
 
 /// Extracts the index columns of a validated object.
 ///
@@ -119,17 +119,17 @@ fn attendees_of(components: &[&Node]) -> Vec<AttendeeRef> {
 }
 
 /// The padded instant of a moment: floating values and dates get the zone-offset padding.
-fn padded(zones: &Zones, moment: &Moment, later: bool) -> Option<DateTime<Utc>> {
+fn padded(zones: &Zones, moment: &Moment, later: bool) -> Option<UtcInstant> {
     let instant = zones.to_utc(moment)?;
     let floating = matches!(moment, Moment::Date(_) | Moment::Floating(_));
     if !floating {
         return Some(instant);
     }
-    let padding = TimeDelta::try_hours(FLOATING_PADDING_HOURS)?;
+    let padding = TimeDelta::try_from_hours(FLOATING_PADDING_HOURS)?;
     if later {
-        instant.checked_add_signed(padding)
+        instant.checked_add(padding)
     } else {
-        instant.checked_sub_signed(padding)
+        instant.checked_sub(padding)
     }
 }
 
@@ -177,7 +177,7 @@ fn is_created_only_todo(node: &Node) -> bool {
 
 /// One second, the margin that makes the strict pre-filter a superset of the inclusive rows of RFC 4791 9.9.
 fn one_second() -> TimeDelta {
-    TimeDelta::seconds(1)
+    TimeDelta::from_secs(1)
 }
 
 fn bounds(root: &Node, components: &[&Node], zones: &Zones, limits: &IcalLimits) -> Result<Bounds, IcalError> {
@@ -205,7 +205,7 @@ fn bounds(root: &Node, components: &[&Node], zones: &Zones, limits: &IcalLimits)
         let end = if occurrence.floating {
             occurrence
                 .end
-                .checked_add_signed(TimeDelta::try_hours(FLOATING_PADDING_HOURS).unwrap_or_default())
+                .checked_add(TimeDelta::try_from_hours(FLOATING_PADDING_HOURS).unwrap_or_default())
                 .unwrap_or(occurrence.end)
         } else {
             occurrence.end
@@ -213,11 +213,11 @@ fn bounds(root: &Node, components: &[&Node], zones: &Zones, limits: &IcalLimits)
         last = Some(last.map_or(end, |current| current.max(end)));
         Ok(Flow::Continue)
     })?;
-    let first = first.and_then(|at| at.checked_sub_signed(one_second()));
+    let first = first.and_then(|at| at.checked_sub(one_second()));
     let last = if unbounded {
         None
     } else {
-        last.and_then(|at| at.checked_add_signed(one_second()))
+        last.and_then(|at| at.checked_add(one_second()))
     };
     Ok((first, last))
 }
@@ -226,24 +226,24 @@ fn bounds(root: &Node, components: &[&Node], zones: &Zones, limits: &IcalLimits)
 mod tests {
     use std::fmt::Write as _;
 
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{CalendarUserAddress, ComponentKind};
 
     use super::*;
     use crate::error::LimitKind;
     use crate::validate::parse_and_validate;
 
-    fn at(year: i32, month: u32, day: u32, hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, hour, 0, 0).unwrap()
+    fn at(year: i32, month: u32, day: u32, hour: u32) -> UtcInstant {
+        UtcInstant::from_fields(year, month, day, hour, 0, 0).unwrap()
     }
 
     /// The index is widened by one second on both sides (see the module documentation).
-    fn lo(instant: DateTime<Utc>) -> DateTime<Utc> {
-        instant - TimeDelta::seconds(1)
+    fn lo(instant: UtcInstant) -> UtcInstant {
+        instant - TimeDelta::from_secs(1)
     }
 
-    fn hi(instant: DateTime<Utc>) -> DateTime<Utc> {
-        instant + TimeDelta::seconds(1)
+    fn hi(instant: UtcInstant) -> UtcInstant {
+        instant + TimeDelta::from_secs(1)
     }
 
     fn indexed(body: &str) -> ObjectIndex {
@@ -305,10 +305,10 @@ mod tests {
         );
         assert_eq!(until.last_end, Some(hi(at(2027, 3, 5, 11))));
         let long = indexed("DTSTART:20270301T100000Z\r\nDTEND:20270301T110000Z\r\nRRULE:FREQ=DAILY;COUNT=5000\r\n");
-        let last_start = chrono::NaiveDate::from_ymd_opt(2027, 3, 1).unwrap() + chrono::Days::new(4999);
+        let last_start = davhaven_domain::time::date(2027, 3, 1).unwrap() + davhaven_domain::time::days(4999);
         assert_eq!(
             long.last_end,
-            Some(hi(last_start.and_hms_opt(11, 0, 0).unwrap().and_utc()))
+            Some(hi(UtcInstant::from_utc(last_start.at(11, 0, 0, 0)).unwrap()))
         );
     }
 
@@ -371,21 +371,21 @@ mod tests {
         let start = at(2027, 3, 1, 10);
         // An event without an end matches a range that starts exactly at its start (start <= DTSTART).
         let instant = indexed("DTSTART:20270301T100000Z\r\n");
-        assert!(instant.may_overlap(Some(start), Some(start + TimeDelta::hours(1))));
+        assert!(instant.may_overlap(Some(start), Some(start + TimeDelta::from_hours(1))));
         // A to-do with only a DUE matches a range that ends exactly at it (end >= DUE).
         let due = try_index(&wrapped("VTODO", "DUE:20270301T100000Z\r\n"), &IcalLimits::default()).unwrap();
-        assert!(due.may_overlap(Some(start - TimeDelta::hours(1)), Some(start)));
+        assert!(due.may_overlap(Some(start - TimeDelta::from_hours(1)), Some(start)));
         // COMPLETED matches on both edges.
         let completed = try_index(
             &wrapped("VTODO", "COMPLETED:20270301T100000Z\r\n"),
             &IcalLimits::default(),
         )
         .unwrap();
-        assert!(completed.may_overlap(Some(start), Some(start + TimeDelta::hours(1))));
-        assert!(completed.may_overlap(Some(start - TimeDelta::hours(1)), Some(start)));
+        assert!(completed.may_overlap(Some(start), Some(start + TimeDelta::from_hours(1))));
+        assert!(completed.may_overlap(Some(start - TimeDelta::from_hours(1)), Some(start)));
         // Still a filter: ranges that are clearly apart do not overlap.
-        assert!(!instant.may_overlap(Some(start + TimeDelta::hours(1)), None));
-        assert!(!instant.may_overlap(None, Some(start - TimeDelta::hours(1))));
+        assert!(!instant.may_overlap(Some(start + TimeDelta::from_hours(1)), None));
+        assert!(!instant.may_overlap(None, Some(start - TimeDelta::from_hours(1))));
     }
 
     #[test]

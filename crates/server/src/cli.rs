@@ -36,8 +36,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
 use clap::{Args, Parser, Subcommand};
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use davhaven_domain::{DomainName, Locale, PrincipalName, Scope, ScopeSet, TenantSlug, TimeZoneName, TokenId};
 use davhaven_ports::Clock;
 use davhaven_wire::ApiTokenView;
@@ -606,13 +606,13 @@ fn config_reference(out: &mut dyn Write) -> Result<(), ServerError> {
 }
 
 /// The moment `lifetime` after `now`, for `--expires-in`.
-fn expiry(now: DateTime<Utc>, lifetime: Option<Duration>) -> Result<Option<DateTime<Utc>>, ServerError> {
+fn expiry(now: UtcInstant, lifetime: Option<Duration>) -> Result<Option<UtcInstant>, ServerError> {
     let Some(lifetime) = lifetime else {
         return Ok(None);
     };
     let too_long = || ServerError::Command("--expires-in is too long".to_owned());
-    let delta = TimeDelta::from_std(lifetime).map_err(|_| too_long())?;
-    now.checked_add_signed(delta).map(Some).ok_or_else(too_long)
+    let delta = TimeDelta::try_from(lifetime).map_err(|_| too_long())?;
+    now.checked_add(delta).map(Some).ok_or_else(too_long)
 }
 
 /// The settings the flags of `admin bootstrap` give.
@@ -740,11 +740,7 @@ fn report_existing_token(
 }
 
 /// How a listing shows the state of a token at `now`.
-fn token_state(
-    revoked_at: Option<DateTime<Utc>>,
-    expires_at: Option<DateTime<Utc>>,
-    now: DateTime<Utc>,
-) -> &'static str {
+fn token_state(revoked_at: Option<UtcInstant>, expires_at: Option<UtcInstant>, now: UtcInstant) -> &'static str {
     if revoked_at.is_some() {
         "revoked"
     } else if expires_at.is_some_and(|expires| expires <= now) {
@@ -755,11 +751,8 @@ fn token_state(
 }
 
 /// How a listing shows the expiry of a token: the time in UTC, or `never`.
-fn expiry_text(expires_at: Option<DateTime<Utc>>) -> String {
-    expires_at.map_or_else(
-        || "never".to_owned(),
-        |at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-    )
+fn expiry_text(expires_at: Option<UtcInstant>) -> String {
+    expires_at.map_or_else(|| "never".to_owned(), UtcInstant::seconds_text)
 }
 
 /// Where a token's secret goes, for the report.
@@ -1908,7 +1901,7 @@ mod tests {
         );
 
         // A day later the first token is expired; the second is revoked.
-        clock.advance(TimeDelta::days(1));
+        clock.advance(davhaven_domain::time::days(1));
         let revoke = SystemTokenCommand::Revoke(SystemTokenRevokeArgs { id: forever.id });
         assert_eq!(
             system_output(&assembly, &revoke).await.unwrap(),
@@ -2067,8 +2060,8 @@ mod tests {
 
     #[test]
     fn a_token_is_expired_from_the_moment_of_its_expiry_and_revoked_wins_over_expired() {
-        let now = DateTime::<Utc>::from_timestamp(1_800_000_000, 0).unwrap();
-        let second = TimeDelta::seconds(1);
+        let now = UtcInstant::from_timestamp(1_800_000_000, 0).unwrap();
+        let second = TimeDelta::from_secs(1);
         assert_eq!(token_state(None, None, now), "valid");
         assert_eq!(token_state(None, Some(now + second), now), "valid");
         assert_eq!(token_state(None, Some(now), now), "expired");
@@ -2094,7 +2087,7 @@ mod tests {
             created_by: None,
             last_used_at: None,
             revoked_at: None,
-            created_at: DateTime::<Utc>::from_timestamp(1_800_000_000, 0).unwrap(),
+            created_at: UtcInstant::from_timestamp(1_800_000_000, 0).unwrap(),
         };
         let mut nothing = Vec::new();
         report_existing_token(&mut nothing, &token, &[], false).unwrap();
@@ -2117,11 +2110,11 @@ mod tests {
 
     #[test]
     fn a_lifetime_becomes_an_expiry_and_a_huge_one_is_refused() {
-        let now = DateTime::<Utc>::from_timestamp(1_800_000_000, 0).unwrap();
+        let now = UtcInstant::from_timestamp(1_800_000_000, 0).unwrap();
         assert_eq!(expiry(now, None).unwrap(), None);
         assert_eq!(
             expiry(now, Some(Duration::from_hours(24))).unwrap(),
-            Some(now + TimeDelta::days(1))
+            Some(now + davhaven_domain::time::days(1))
         );
         assert!(expiry(now, Some(Duration::MAX)).is_err());
     }

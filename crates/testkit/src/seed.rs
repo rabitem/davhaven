@@ -16,7 +16,6 @@
 
 use std::collections::BTreeMap;
 
-use chrono::Duration;
 use davhaven_app::AppDeps;
 use davhaven_app::AppServices;
 use davhaven_app::services::SecretString;
@@ -701,7 +700,7 @@ async fn seed_api_token(deps: &AppDeps, index: &SeedIndex, credential: &FixtureC
         prefix: token.prefix().to_owned(),
         hash: hashed.hash,
         pepper_kid: hashed.pepper_kid,
-        expires_at: expires_in_days.map(|days| now + Duration::days(i64::from(days))),
+        expires_at: expires_in_days.map(|days| now + davhaven_domain::time::days(i64::from(days))),
         created_by: None,
         allowed_origins: Vec::new(),
         last_used_at: None,

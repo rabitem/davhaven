@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, TimeDelta, TimeZone, Utc};
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use davhaven_domain::{ComponentKind, EventTime, IcalLimits, ItipMethod};
 use davhaven_ical::expand::{Instance, expand};
 use davhaven_ical::filter::{CalendarFilter, CompFilter, TimeRange, matches};
@@ -57,8 +57,8 @@ fn limits() -> IcalLimits {
     IcalLimits::default()
 }
 
-fn at(year: i32, month: u32, day: u32, hour: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(year, month, day, hour, 0, 0).unwrap()
+fn at(year: i32, month: u32, day: u32, hour: u32) -> UtcInstant {
+    UtcInstant::from_fields(year, month, day, hour, 0, 0).unwrap()
 }
 
 fn year(year: i32) -> TimeRange {
@@ -70,7 +70,7 @@ fn instances(name: &str, range: &TimeRange) -> Vec<Instance> {
     expand(&object.calendar, range, &limits()).unwrap()
 }
 
-fn starts(found: &[Instance]) -> Vec<DateTime<Utc>> {
+fn starts(found: &[Instance]) -> Vec<UtcInstant> {
     found.iter().map(|instance| instance.start).collect()
 }
 
@@ -250,11 +250,11 @@ fn zero_length_events_are_accepted_and_match_their_instant() {
     let object = parse_and_validate(&body("lenient-zero-length-dtend.ics"), &limits()).unwrap();
     let found = index(&object, &limits()).unwrap();
     // The index is a pre-filter that never misses: both bounds are one second wider than the instant.
-    assert_eq!(found.first_start, Some(at(2027, 3, 1, 10) - TimeDelta::seconds(1)));
-    assert_eq!(found.last_end, Some(at(2027, 3, 1, 10) + TimeDelta::seconds(1)));
+    assert_eq!(found.first_start, Some(at(2027, 3, 1, 10) - TimeDelta::from_secs(1)));
+    assert_eq!(found.last_end, Some(at(2027, 3, 1, 10) + TimeDelta::from_secs(1)));
     let around = TimeRange::new(
-        Some(Utc.with_ymd_and_hms(2027, 3, 1, 9, 30, 0).unwrap()),
-        Some(Utc.with_ymd_and_hms(2027, 3, 1, 10, 30, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 3, 1, 9, 30, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 3, 1, 10, 30, 0).unwrap()),
     );
     assert_eq!(expand(&object.calendar, &around, &limits()).unwrap().len(), 1);
     let starting_at_it = TimeRange::new(Some(at(2027, 3, 1, 10)), Some(at(2027, 3, 1, 11)));
@@ -281,7 +281,7 @@ fn zero_length_events_are_accepted_and_match_their_instant() {
 fn windows_zone_names_resolve_with_and_without_a_vtimezone() {
     let with = instances("caldav-synchronizer-windows-tzid.ics", &year(2027));
     assert_eq!(starts(&with), vec![at(2027, 3, 29, 8)]);
-    assert_eq!(with[0].end, Utc.with_ymd_and_hms(2027, 3, 29, 9, 30, 0).unwrap());
+    assert_eq!(with[0].end, UtcInstant::from_fields(2027, 3, 29, 9, 30, 0).unwrap());
     let without = instances("caldav-synchronizer-windows-tzid-no-vtimezone.ics", &year(2027));
     assert_eq!(
         starts(&without),
@@ -338,10 +338,9 @@ fn overrides_replace_the_instance_they_name() {
     assert_eq!(
         found[2].recurrence_id,
         EventTime::Zoned {
-            local: chrono::NaiveDate::from_ymd_opt(2027, 3, 22)
+            local: davhaven_domain::time::date(2027, 3, 22)
                 .unwrap()
-                .and_hms_opt(10, 0, 0)
-                .unwrap(),
+                .to_datetime(davhaven_domain::time::hms(10, 0, 0).unwrap()),
             zone: davhaven_domain::TimeZoneName::parse("Europe/Berlin").unwrap(),
         }
     );
@@ -351,24 +350,24 @@ fn overrides_replace_the_instance_they_name() {
 fn the_index_bounds_the_series() {
     let object = parse_and_validate(&body("apple-macos-weekly-override.ics"), &limits()).unwrap();
     let found = index(&object, &limits()).unwrap();
-    assert_eq!(found.first_start, Some(at(2027, 3, 1, 9) - TimeDelta::seconds(1)));
-    assert_eq!(found.last_end, Some(at(2027, 5, 31, 9) + TimeDelta::seconds(1)));
+    assert_eq!(found.first_start, Some(at(2027, 3, 1, 9) - TimeDelta::from_secs(1)));
+    assert_eq!(found.last_end, Some(at(2027, 5, 31, 9) + TimeDelta::from_secs(1)));
     assert!(found.is_recurring && !found.is_scheduling);
     let yearly = parse_and_validate(&body("apple-ios-allday-yearly.ics"), &limits()).unwrap();
     assert_eq!(index(&yearly, &limits()).unwrap().last_end, None, "infinite series");
     let monthly = parse_and_validate(&body("thunderbird-event-monthly.ics"), &limits()).unwrap();
     let bounds = index(&monthly, &limits()).unwrap();
-    assert_eq!(bounds.first_start, Some(at(2027, 3, 2, 18) - TimeDelta::seconds(1)));
-    assert_eq!(bounds.last_end, Some(at(2027, 5, 18, 19) + TimeDelta::seconds(1)));
+    assert_eq!(bounds.first_start, Some(at(2027, 3, 2, 18) - TimeDelta::from_secs(1)));
+    assert_eq!(bounds.last_end, Some(at(2027, 5, 18, 19) + TimeDelta::from_secs(1)));
     let todo = parse_and_validate(&body("thunderbird-todo.ics"), &limits()).unwrap();
     let found = index(&todo, &limits()).unwrap();
     assert_eq!(found.component, ComponentKind::Todo);
     assert_eq!(
         found.first_start,
-        Some(at(2027, 1, 5, 12) - TimeDelta::seconds(1)),
+        Some(at(2027, 1, 5, 12) - TimeDelta::from_secs(1)),
         "CREATED dates a to-do"
     );
-    assert_eq!(found.last_end, Some(at(2027, 3, 31, 15) + TimeDelta::seconds(1)));
+    assert_eq!(found.last_end, Some(at(2027, 3, 31, 15) + TimeDelta::from_secs(1)));
 }
 
 #[test]

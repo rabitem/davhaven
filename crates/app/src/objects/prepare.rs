@@ -282,7 +282,7 @@ pub(crate) fn etag_of(text: &str) -> ETag {
 
 #[cfg(test)]
 mod tests {
-    use chrono::DateTime;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{
         CalendarId, Classification, ComponentKind, ContentHash, ErrorKind, ExternalKey, ObjectId, PrincipalId,
     };
@@ -291,7 +291,7 @@ mod tests {
     use super::*;
 
     fn object(etag: &str, tag: Option<&str>) -> StoredObject {
-        let at = DateTime::UNIX_EPOCH;
+        let at = UtcInstant::UNIX_EPOCH;
         StoredObject {
             id: ObjectId::from_uuid(Uuid::from_u128(1)),
             tenant_id: davhaven_domain::TenantId::from_uuid(Uuid::from_u128(2)),

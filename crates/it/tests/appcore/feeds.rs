@@ -13,7 +13,7 @@ use davhaven_testkit::davhaven_domain::{
 };
 use davhaven_testkit::davhaven_fixtures::event::{Attendee, EventBuilder, Organizer, When};
 use davhaven_testkit::davhaven_wire::{FeedTokenCreate, GrantWrite, PrincipalWrite};
-use chrono::Duration;
+use davhaven_testkit::time::SignedDuration as Duration;
 
 use super::support::{Fixture, Org, Person, PortCalls, World, fixture, principal_body};
 
@@ -200,7 +200,7 @@ async fn a_feed_holds_the_events_inside_the_window_and_the_headers_of_a_subscrip
     assert_ne!(changed.etag, feed.etag);
     assert!(changed.body.contains("Added later"));
     // As time passes events leave the window.
-    world.clock.advance(Duration::days(500));
+    world.clock.advance(davhaven_testkit::time::days(500));
     let later = body(&world, &acme, &anna, token).await;
     assert!(!later.body.contains("SUMMARY:Inside"));
     assert!(
@@ -860,7 +860,7 @@ async fn an_object_that_the_gate_refuses_today_stays_readable_in_every_read_path
         ComponentKind, ContentHash, ObjectId, ObjectIndex, ObjectUri, Precondition, Uid,
     };
     use davhaven_testkit::davhaven_ports::{Expected, NewVersion, TxMode};
-    use chrono::TimeZone as _;
+
 
     let Fixture { world, acme, anna, .. } = fixture().await;
     // Stored before the gate was as strict as it is: the start has an offset that the writer cannot reproduce (read as
@@ -897,7 +897,7 @@ async fn an_object_that_the_gate_refuses_today_stays_readable_in_every_read_path
         .get(&world.admin(&acme), &world.key(&anna, "personal"))
         .await
         .unwrap();
-    let at = |hour: u32| chrono::Utc.with_ymd_and_hms(2027, 3, 1, hour, 0, 0).unwrap();
+    let at = |hour: u32| davhaven_testkit::time::UtcInstant::from_fields(2027, 3, 1, hour, 0, 0).unwrap();
     let mut tx = world.db.store().begin(acme.id, TxMode::ReadWrite).await.unwrap();
     tx.objects()
         .put(
@@ -1050,7 +1050,7 @@ async fn a_subscriber_with_the_current_document_gets_a_304_before_any_object_is_
     );
 
     // Time passes inside the day: nothing a client can see has changed, and the answer stays the same.
-    world.clock.advance(Duration::hours(9));
+    world.clock.advance(Duration::from_hours(9));
     calls.reset();
     assert_eq!(
         revalidate(&world, &acme, &anna, token, &feed.etag).await,
@@ -1191,7 +1191,7 @@ async fn whatever_changes_the_document_changes_the_tag() {
     .await;
     let current = body(&world, &acme, &anna, token).await;
     assert!(!current.body.contains("Edge of the window"), "{}", current.body);
-    world.clock.advance(Duration::hours(20));
+    world.clock.advance(Duration::from_hours(20));
     assert_eq!(
         revalidate(&world, &acme, &anna, token, &current.etag).await,
         FeedResponse::NotModified {
@@ -1199,7 +1199,7 @@ async fn whatever_changes_the_document_changes_the_tag() {
         },
         "the window is anchored at the start of the day: the same day, the same document"
     );
-    world.clock.advance(Duration::hours(4));
+    world.clock.advance(Duration::from_hours(4));
     changed(
         &world,
         &acme,

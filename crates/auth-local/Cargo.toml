@@ -13,7 +13,6 @@ publish.workspace = true
 davhaven-domain.workspace = true
 davhaven-ports.workspace = true
 async-trait.workspace = true
-chrono.workspace = true
 humantime-serde.workspace = true
 schemars.workspace = true
 secrecy.workspace = true

@@ -30,8 +30,8 @@
 //! event plus the grace period, capped at the token's own creation time plus a year. An event without an end
 //! therefore keeps its token for the whole year instead of getting a fresh one on every send.
 
-use chrono::{DateTime, Duration, Utc};
 use davhaven_domain::credential_format::TOKEN_PREFIX_RANDOM_BYTES;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarUserAddress, CredentialKind, RsvpToken, StoredObject, TenantId, TokenId, TokenText};
 use davhaven_ports::{KeyPurpose, KeyRing, StoreError, StoredHash, Tx};
 use secrecy::{ExposeSecret, SecretString};
@@ -97,24 +97,24 @@ pub(crate) fn derive(keyring: &dyn KeyRing, tenant: TenantId, id: TokenId) -> Pa
 
 /// When the link of a token minted at `now` for `object` expires: seven days after the last instance ended, at
 /// most a year from `now`.
-pub(crate) fn expiry(object: &StoredObject, now: DateTime<Utc>) -> DateTime<Utc> {
-    let horizon = now + Duration::days(MAX_DAYS);
+pub(crate) fn expiry(object: &StoredObject, now: UtcInstant) -> UtcInstant {
+    let horizon = now + davhaven_domain::time::days(MAX_DAYS);
     let end = object.last_end.unwrap_or(horizon).max(now);
-    (end + Duration::days(GRACE_DAYS)).min(horizon)
+    (end + davhaven_domain::time::days(GRACE_DAYS)).min(horizon)
 }
 
 /// The latest expiry `object` can ask of a token that was minted at `created`. It depends on the event and on the
 /// token, never on the clock, so a token that was good when it was minted stays good while nothing changes.
-fn wanted(object: &StoredObject, created: DateTime<Utc>) -> DateTime<Utc> {
-    let cap = created + Duration::days(MAX_DAYS);
+fn wanted(object: &StoredObject, created: UtcInstant) -> UtcInstant {
+    let cap = created + davhaven_domain::time::days(MAX_DAYS);
     object
         .last_end
-        .map_or(cap, |end| (end + Duration::days(GRACE_DAYS)).min(cap))
+        .map_or(cap, |end| (end + davhaven_domain::time::days(GRACE_DAYS)).min(cap))
 }
 
 /// Whether `token` can be used for the mail about `object` at `now`: it is live, matches its derivation and
 /// outlives the event.
-fn reusable(core: &AppCore, token: &RsvpToken, object: &StoredObject, now: DateTime<Utc>) -> Option<SecretString> {
+fn reusable(core: &AppCore, token: &RsvpToken, object: &StoredObject, now: UtcInstant) -> Option<SecretString> {
     if token.revoked_at.is_some() || token.expires_at <= now || token.expires_at < wanted(object, token.created_at) {
         return None;
     }

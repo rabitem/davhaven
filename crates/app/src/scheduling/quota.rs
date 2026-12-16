@@ -19,17 +19,17 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use davhaven_domain::{PrincipalId, TenantId};
 use tokio::sync::Mutex;
 
 use crate::config::SchedulingConfig;
 
 /// The window of the per-organizer quota.
-const HOUR: TimeDelta = TimeDelta::hours(1);
+const HOUR: TimeDelta = TimeDelta::from_hours(1);
 
 /// The window of the per-tenant quota.
-const DAY: TimeDelta = TimeDelta::days(1);
+const DAY: TimeDelta = davhaven_domain::time::days(1);
 
 /// A table with this many keys is cleaned of expired entries before a new key is added, at most once a minute. The
 /// number of keys that are alive is bounded by the organizers who sent mail within the last day, not by this
@@ -37,7 +37,7 @@ const DAY: TimeDelta = TimeDelta::days(1);
 const CLEAN_AT: usize = 10_000;
 
 /// How often a full table is cleaned.
-const CLEAN_EVERY: TimeDelta = TimeDelta::minutes(1);
+const CLEAN_EVERY: TimeDelta = TimeDelta::from_mins(1);
 
 /// What a counter counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -47,13 +47,13 @@ enum Key {
 }
 
 /// Recipients charged at a time: `(when, how many)`.
-type Entries = Vec<(DateTime<Utc>, u32)>;
+type Entries = Vec<(UtcInstant, u32)>;
 
 /// The counters and when they were cleaned last.
 #[derive(Debug, Default)]
 struct Counters {
     entries: HashMap<Key, Entries>,
-    cleaned_at: Option<DateTime<Utc>>,
+    cleaned_at: Option<UtcInstant>,
 }
 
 /// The counters of external recipients.
@@ -73,7 +73,7 @@ pub(crate) struct Allowance {
 }
 
 /// The sum of the entries that are still inside `window` at `now`, and when the oldest of them leaves it.
-fn inside(entries: &Entries, now: DateTime<Utc>, window: TimeDelta) -> (u64, Option<DateTime<Utc>>) {
+fn inside(entries: &Entries, now: UtcInstant, window: TimeDelta) -> (u64, Option<UtcInstant>) {
     let from = now - window;
     let live = entries.iter().filter(|(at, _)| *at > from);
     let used = live.clone().map(|(_, count)| u64::from(*count)).sum();
@@ -85,7 +85,7 @@ impl Quotas {
     /// of what the hourly limit of the organizer and the daily limit of the tenant leave.
     pub(crate) async fn allowance(
         &self,
-        now: DateTime<Utc>,
+        now: UtcInstant,
         tenant: TenantId,
         organizer: PrincipalId,
         config: &SchedulingConfig,
@@ -107,7 +107,7 @@ impl Quotas {
             remaining = remaining.min(left);
             if left == 0 {
                 let until = frees.map_or(Duration::from_secs(1), |at| {
-                    (at - now).to_std().unwrap_or(Duration::from_secs(1))
+                    Duration::try_from(at - now).unwrap_or(Duration::from_secs(1))
                 });
                 wait = wait.max(until);
             }
@@ -119,7 +119,7 @@ impl Quotas {
     }
 
     /// Records that `recipients` external recipients of `organizer` of `tenant` were mailed an invitation at `now`.
-    pub(crate) async fn record(&self, now: DateTime<Utc>, tenant: TenantId, organizer: PrincipalId, recipients: u32) {
+    pub(crate) async fn record(&self, now: UtcInstant, tenant: TenantId, organizer: PrincipalId, recipients: u32) {
         if recipients == 0 {
             return;
         }
@@ -140,13 +140,13 @@ impl Quotas {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
     use uuid::Uuid;
 
     use super::*;
 
-    fn at(minutes: i64) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 3, 1, 9, 0, 0).unwrap() + TimeDelta::minutes(minutes)
+    fn at(minutes: i64) -> UtcInstant {
+        UtcInstant::from_fields(2027, 3, 1, 9, 0, 0).unwrap() + TimeDelta::from_mins(minutes)
     }
 
     fn config(per_hour: u32, per_day: u32) -> SchedulingConfig {

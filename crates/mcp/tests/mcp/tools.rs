@@ -13,7 +13,6 @@ use davhaven_domain::{
 };
 use davhaven_mcp::config::McpConfig;
 
-use chrono::{Duration, NaiveTime};
 use davhaven_wire::mcp::{ChangeScope, PROBLEM_META_KEY};
 use davhaven_wire::{EventView, Page};
 use serde_json::{Value, json};
@@ -390,7 +389,10 @@ async fn search_events_starts_now_and_looks_ahead_by_the_configured_range() {
     assert_eq!(search.text.as_deref(), Some("stand"), "the text is trimmed");
     assert_eq!(
         search.range,
-        Some(TimeRange::new(Some(now()), Some(now() + Duration::days(92))))
+        Some(TimeRange::new(
+            Some(now()),
+            Some(now() + davhaven_domain::time::days(92))
+        ))
     );
     assert!(search.expand);
 
@@ -412,7 +414,7 @@ async fn search_events_starts_now_and_looks_ahead_by_the_configured_range() {
         ranges[1],
         Some(TimeRange::new(
             Some(at("2027-04-01T00:00:00Z")),
-            Some(at("2027-04-01T00:00:00Z") + Duration::days(92))
+            Some(at("2027-04-01T00:00:00Z") + davhaven_domain::time::days(92))
         ))
     );
     assert_eq!(
@@ -596,8 +598,8 @@ async fn find_free_slots_hands_on_the_wishes_and_caps_the_number_of_slots() {
     assert_eq!(
         (hours.start, hours.end),
         (
-            NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
-            NaiveTime::from_hms_opt(17, 0, 0).unwrap()
+            davhaven_domain::time::hms(9, 0, 0).unwrap(),
+            davhaven_domain::time::hms(17, 0, 0).unwrap()
         )
     );
     assert_eq!(asked[0].time_zone.as_ref().unwrap().as_str(), "Europe/Berlin");

@@ -372,8 +372,8 @@ mod tests {
     #[test]
     fn cancelled_instances_and_instance_removals_cancel_instances() {
         let targets = [attendee("bob"), attendee("carol")];
-        let moved = EventTime::Utc(chrono::DateTime::UNIX_EPOCH);
-        let later = EventTime::Utc(chrono::DateTime::UNIX_EPOCH + chrono::Duration::days(7));
+        let moved = EventTime::Utc(davhaven_domain::time::UtcInstant::UNIX_EPOCH);
+        let later = EventTime::Utc(davhaven_domain::time::UtcInstant::UNIX_EPOCH + davhaven_domain::time::days(7));
         let mut changed = diff(&[ChangeClass::Significant]);
         changed.cancelled_instances = vec![moved.clone()];
         changed.instance_attendees = vec![InstanceAttendees {

@@ -12,8 +12,8 @@ use axum::body::Body;
 use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, LAST_MODIFIED};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use chrono::{DateTime, Utc};
 use davhaven_domain::ETag;
+use davhaven_domain::time::UtcInstant;
 use davhaven_http::limits::{BodyError, read_body};
 use davhaven_http::problem::{EdgeProblem, ProblemCode};
 
@@ -62,7 +62,7 @@ pub(crate) struct Representation<'a> {
     /// The strong entity tag of the body.
     pub(crate) etag: &'a ETag,
     /// When the resource was last changed.
-    pub(crate) last_modified: DateTime<Utc>,
+    pub(crate) last_modified: UtcInstant,
     /// The body.
     pub(crate) body: String,
 }
@@ -121,7 +121,7 @@ mod tests {
         Representation {
             content_type: "text/xml; charset=utf-8",
             etag,
-            last_modified: chrono::TimeZone::with_ymd_and_hms(&Utc, 2027, 1, 2, 3, 4, 5).unwrap(),
+            last_modified: davhaven_domain::time::UtcInstant::from_fields(2027, 1, 2, 3, 4, 5).unwrap(),
             body: "<a/>".to_owned(),
         }
     }

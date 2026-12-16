@@ -3,8 +3,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
 use davhaven_domain::events::ExternalAccountPayload;
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use davhaven_domain::{
     ErrorKind, EventPayload, EventType, ExternalAccount, ExternalAccountId, ExternalAccountStatus, PrincipalStatus,
     RequestContext, RequestId, TenantId,
@@ -20,7 +20,7 @@ use crate::objects::ObjectServiceImpl;
 use crate::wiring::AppCore;
 
 /// How soon before an access token expires it is renewed.
-const RENEW_BEFORE: TimeDelta = TimeDelta::seconds(60);
+const RENEW_BEFORE: TimeDelta = TimeDelta::from_secs(60);
 
 /// How much longer than the timeout of a pull a worker holds an account.
 const LEASE_EXTRA: Duration = Duration::from_secs(60);
@@ -53,7 +53,7 @@ struct Claim {
     /// The lease this worker wrote into the account: the **fencing token** of the pull. What the pull stores (renewed tokens, its
     /// result) is stored only while the account still holds exactly this lease. A reconnection clears it and the claim of another
     /// worker replaces it, and either says that the pull works from a state that is no longer the account's.
-    lease: DateTime<Utc>,
+    lease: UtcInstant,
     /// Whether the mirror calendar was there (and not deleted) when the account was claimed.
     mirror: bool,
 }
@@ -252,13 +252,10 @@ impl SyncEngine {
                 Failure::Internal
             })?;
         let mut renewed = false;
-        if tokens.expires_at.is_some_and(|at| {
-            at <= deps
-                .clock
-                .now()
-                .checked_add_signed(RENEW_BEFORE)
-                .unwrap_or(DateTime::<Utc>::MAX_UTC)
-        }) {
+        if tokens
+            .expires_at
+            .is_some_and(|at| at <= deps.clock.now().checked_add(RENEW_BEFORE).unwrap_or(UtcInstant::MAX))
+        {
             tokens = self.renew(claim, &tokens).await?;
             renewed = true;
         }

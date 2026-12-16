@@ -32,13 +32,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::Router;
-use chrono::Duration;
 use davhaven_app::AppConfig;
 use davhaven_app::AppServices;
 use davhaven_app::error::AppError;
 use davhaven_app::services::{AuthRequest, PresentedCredential, SecretString};
 use davhaven_app::sync_engine::ProviderSyncWorker;
 use davhaven_app::{AppCore, AppDeps, build_from_core};
+use davhaven_domain::time::SignedDuration as Duration;
 use davhaven_domain::{Channel, Limits, RequestContext, RequestId, Scope, TenantId, TenantSettings};
 use davhaven_fixtures::{ActorRole, FixtureError, FixtureWorld, named_enum};
 use davhaven_ports::testing::{ManualClock, SeqIds};
@@ -1277,11 +1277,11 @@ mod tests {
         let clock = ManualClock::default();
         let app = TestApp::builder().clock(clock.clone()).build().await.unwrap();
         let before = clock.now();
-        app.advance(Duration::hours(2));
-        assert_eq!(clock.now(), before + Duration::hours(2));
-        assert_eq!(app.deps().clock.now(), before + Duration::hours(2));
-        app.advance(Duration::minutes(-30));
-        assert_eq!(clock.now(), before + Duration::minutes(90));
+        app.advance(Duration::from_hours(2));
+        assert_eq!(clock.now(), before + Duration::from_hours(2));
+        assert_eq!(app.deps().clock.now(), before + Duration::from_hours(2));
+        app.advance(Duration::from_mins(-30));
+        assert_eq!(clock.now(), before + Duration::from_mins(90));
         assert_eq!(app.snapshot().await, Snapshot { mails: 0, events: 0 });
     }
 

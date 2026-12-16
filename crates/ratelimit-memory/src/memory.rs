@@ -31,7 +31,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_ports::{Clock, PortError, PortLabel, RateDecision, RateKey, RateLimiter, observe};
 use tokio::sync::Mutex;
 
@@ -46,7 +46,7 @@ type Nanos = i128;
 const NANOS_PER_SECOND: Nanos = 1_000_000_000;
 
 /// The nanoseconds since the epoch of an instant.
-fn nanos_of(time: DateTime<Utc>) -> Nanos {
+fn nanos_of(time: UtcInstant) -> Nanos {
     Nanos::from(time.timestamp()) * NANOS_PER_SECOND + Nanos::from(time.timestamp_subsec_nanos())
 }
 
@@ -320,7 +320,7 @@ impl RateLimiter for MemoryRateLimiter {
 mod tests {
     use std::collections::BTreeMap;
 
-    use chrono::Duration as Chrono;
+    use davhaven_domain::time::SignedDuration as Elapsed;
     use davhaven_port_tests::rate_limit::{
         BUCKET, BackoffRig, run, run_all, run_backoff, run_backoff_all, run_limited, run_limited_all,
     };
@@ -423,13 +423,13 @@ mod tests {
             Some(Duration::from_secs(7)),
             "the base of the deployment"
         );
-        clock.advance(Chrono::seconds(7));
+        clock.advance(Elapsed::from_secs(7));
         limiter.check(&key, 1).await.unwrap();
         assert_eq!(
             limiter.check(&key, 0).await.unwrap().retry_after,
             Some(Duration::from_secs(14))
         );
-        clock.advance(Chrono::seconds(14));
+        clock.advance(Elapsed::from_secs(14));
         limiter.check(&key, 1).await.unwrap();
         assert_eq!(
             limiter.check(&key, 0).await.unwrap().retry_after,
@@ -461,13 +461,13 @@ mod tests {
         // One unit costs 12 s (5 per minute): that is how long the client is asked to wait.
         assert_eq!(denied.retry_after, Some(Duration::from_secs(12)));
 
-        clock.advance(Chrono::seconds(11));
+        clock.advance(Elapsed::from_secs(11));
         assert!(!limiter.check(&key, 1).await.unwrap().allowed, "not yet");
-        clock.advance(Chrono::seconds(1));
+        clock.advance(Elapsed::from_secs(1));
         assert!(limiter.check(&key, 1).await.unwrap().allowed, "one unit is back");
         assert!(!limiter.check(&key, 1).await.unwrap().allowed);
 
-        clock.advance(Chrono::hours(1));
+        clock.advance(Elapsed::from_hours(1));
         let full = limiter.check(&key, 0).await.unwrap();
         assert_eq!(
             (full.allowed, full.remaining),
@@ -495,7 +495,7 @@ mod tests {
         for _ in 0..2000 {
             let gap = i64::try_from(next(4000)).unwrap();
             let cost = u32::try_from(next(3)).unwrap() + 1;
-            clock.advance(Chrono::milliseconds(gap));
+            clock.advance(Elapsed::from_millis(gap));
             elapsed_ms += gap;
             let decision = limiter.check(&key, cost).await.unwrap();
             if decision.allowed {
@@ -603,7 +603,7 @@ mod tests {
             let blocked = limiter.check(&key, 0).await.unwrap();
             assert!(!blocked.allowed);
             assert_eq!(blocked.retry_after, Some(Duration::from_secs(block)), "block {block}");
-            clock.advance(Chrono::seconds(i64::try_from(block).unwrap()));
+            clock.advance(Elapsed::from_secs(i64::try_from(block).unwrap()));
         }
     }
 
@@ -627,13 +627,13 @@ mod tests {
                 "the block does not grow while blocked"
             );
         }
-        clock.advance(Chrono::seconds(4));
+        clock.advance(Elapsed::from_secs(4));
         assert_eq!(
             limiter.check(&key, 1).await.unwrap().retry_after,
             Some(Duration::from_secs(6)),
             "the hint counts down"
         );
-        clock.advance(Chrono::seconds(6));
+        clock.advance(Elapsed::from_secs(6));
         assert!(
             limiter.check(&key, 1).await.unwrap().allowed,
             "second failure after the wait: admitted, blocked 20 s"
@@ -657,7 +657,7 @@ mod tests {
         limiter.check(&key, 1).await.unwrap();
         limiter.check(&key, 1).await.unwrap();
         assert!(!limiter.check(&key, 0).await.unwrap().allowed);
-        clock.advance(Chrono::minutes(16));
+        clock.advance(Elapsed::from_mins(16));
         let fresh = limiter.check(&key, 0).await.unwrap();
         assert_eq!(
             (fresh.allowed, fresh.remaining),
@@ -685,7 +685,7 @@ mod tests {
             limiter.check(&key, u32::MAX).await.unwrap();
             let blocked = limiter.check(&key, 0).await.unwrap();
             assert_eq!(blocked.retry_after, Some(Duration::from_mins(5)));
-            clock.advance(Chrono::minutes(5));
+            clock.advance(Elapsed::from_mins(5));
         }
     }
 
@@ -708,10 +708,10 @@ mod tests {
                 Some(Duration::from_secs(block)),
                 "the {block} s block"
             );
-            clock.advance(Chrono::seconds(i64::try_from(block).unwrap()));
+            clock.advance(Elapsed::from_secs(i64::try_from(block).unwrap()));
         }
         // A quiet window after the last block, and the key starts over.
-        clock.advance(Chrono::seconds(10));
+        clock.advance(Elapsed::from_secs(10));
         assert!(limiter.check(&key, 1).await.unwrap().allowed);
         assert_eq!(
             limiter.check(&key, 0).await.unwrap().retry_after,
@@ -739,7 +739,7 @@ mod tests {
             limiter.check(&key, 1).await.unwrap();
             let wait = limiter.check(&key, 0).await.unwrap().retry_after.unwrap();
             waits.push(wait.as_secs());
-            clock.advance(Chrono::seconds(i64::try_from(wait.as_secs()).unwrap()));
+            clock.advance(Elapsed::from_secs(i64::try_from(wait.as_secs()).unwrap()));
         }
         assert_eq!(waits, vec![60, 120, 240, 480, 960, 1920, 3600, 3600]);
     }
@@ -757,7 +757,7 @@ mod tests {
         limiter.check(&blocked, 1).await.unwrap();
         assert!(!limiter.check(&blocked, 0).await.unwrap().allowed);
         for n in 0..200 {
-            clock.advance(Chrono::milliseconds(10));
+            clock.advance(Elapsed::from_millis(10));
             limiter
                 .check(&RateKey::new("api", format!("flood-{n}")), 1)
                 .await
@@ -774,13 +774,13 @@ mod tests {
     async fn making_room_leaves_headroom_so_that_the_sweep_is_not_repeated_for_every_key() {
         let (limiter, clock) = limiter_with(&[], 100);
         for n in 0..100 {
-            clock.advance(Chrono::milliseconds(1));
+            clock.advance(Elapsed::from_millis(1));
             limiter
                 .check(&RateKey::new("api", format!("busy-{n}")), 1)
                 .await
                 .unwrap();
         }
-        clock.advance(Chrono::milliseconds(1));
+        clock.advance(Elapsed::from_millis(1));
         assert_eq!(limiter.tracked_keys().await, 100);
         limiter.check(&RateKey::new("api", "one-more"), 1).await.unwrap();
         assert_eq!(
@@ -789,7 +789,7 @@ mod tests {
             "a tenth was freed at once (90 kept) before the new key went in"
         );
         for n in 0..9 {
-            clock.advance(Chrono::milliseconds(1));
+            clock.advance(Elapsed::from_millis(1));
             limiter
                 .check(&RateKey::new("api", format!("more-{n}")), 1)
                 .await
@@ -814,7 +814,7 @@ mod tests {
         }
         assert_eq!(limiter.tracked_keys().await, 10);
         // Everything is idle after an hour: a new key sweeps them away.
-        clock.advance(Chrono::hours(1));
+        clock.advance(Elapsed::from_hours(1));
         limiter.check(&RateKey::new("api", "fresh"), 1).await.unwrap();
         assert_eq!(limiter.tracked_keys().await, 1);
 

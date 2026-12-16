@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, PoisonError};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use davhaven_testkit::davhaven_app::{AppConfig, AppCore, AppDeps};
 use davhaven_testkit::davhaven_domain::events::{CalendarPayload, PrincipalPayload, WebhookPayload};
 use davhaven_testkit::davhaven_domain::{
@@ -32,6 +31,7 @@ use davhaven_testkit::davhaven_ports::{
 };
 use davhaven_testkit::davhaven_store_memory::database::MemoryDatabase;
 use davhaven_testkit::http::{HeaderMap, StatusCode};
+use davhaven_testkit::time::{SignedDuration as Elapsed, UtcInstant};
 use tokio::sync::Barrier;
 use url::Url;
 use uuid::Uuid;
@@ -209,7 +209,7 @@ impl OutboxQueue for FlakySystemTx {
         self.inner.outbox_claim().fail_claimed(claim, failure).await
     }
 
-    async fn defer_claimed(&mut self, claim: OutboxClaim, until: DateTime<Utc>, note: &str) -> Result<(), StoreError> {
+    async fn defer_claimed(&mut self, claim: OutboxClaim, until: UtcInstant, note: &str) -> Result<(), StoreError> {
         if let Some(error) = self.settlement_failure() {
             return Err(error);
         }
@@ -976,7 +976,7 @@ impl World {
         &self,
         tenant: TenantId,
         message: davhaven_testkit::davhaven_ports::OutboxMessage,
-        due: DateTime<Utc>,
+        due: UtcInstant,
     ) -> OutboxId {
         let id: OutboxId = self.id();
         self.add_tenant(tenant).await;
@@ -1061,7 +1061,7 @@ pub(crate) struct ObjectSpec<'a> {
     /// The resource name and the UID of an object that is written again; `None` makes a new object.
     pub(crate) existing: Option<&'a StoredObject>,
     pub(crate) data: &'a str,
-    pub(crate) last_end: Option<DateTime<Utc>>,
+    pub(crate) last_end: Option<UtcInstant>,
     pub(crate) sequence: i32,
     pub(crate) class: Classification,
     pub(crate) organizer: Option<&'a str>,
@@ -1247,7 +1247,7 @@ impl World {
         let calendar = self
             .add_calendar(Self::tenant(), organizer.id, CalendarKind::Personal)
             .await;
-        let last_end = self.clock.now() + ChronoDuration::days(30);
+        let last_end = self.clock.now() + davhaven_testkit::time::days(30);
         let object = self
             .add_object(
                 &calendar,
@@ -1395,7 +1395,7 @@ impl World {
         self.add_object(
             calendar,
             &ObjectSpec {
-                last_end: Some(self.clock.now() + ChronoDuration::hours(2)),
+                last_end: Some(self.clock.now() + Elapsed::from_hours(2)),
                 class,
                 ..ObjectSpec::new(&data)
             },

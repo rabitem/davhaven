@@ -1,7 +1,7 @@
 //! Tests of the merge: creating and editing events, reading `EventData`, removing instances and splitting a
 //! series.
 
-use chrono::{DateTime, NaiveDate, TimeZone, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     AlarmAction, AlarmRelated, AlarmTrigger, CalendarUserAddress, Classification, EventAlarm, EventAttendee, EventData,
     EventDuration, EventField, EventOrganizer, EventStatus, EventTime, IcalLimits, PartStat, Recurrence,
@@ -22,8 +22,8 @@ fn uid() -> Uid {
     Uid::parse("merge-1").unwrap()
 }
 
-fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 1, 1, 12, 0, 0).unwrap()
+fn now() -> UtcInstant {
+    UtcInstant::from_fields(2027, 1, 1, 12, 0, 0).unwrap()
 }
 
 fn context<'a>(uid: &'a Uid, limits: &'a IcalLimits, scope: EditScope) -> MergeContext<'a> {
@@ -39,10 +39,9 @@ fn context<'a>(uid: &'a Uid, limits: &'a IcalLimits, scope: EditScope) -> MergeC
 
 fn berlin(day: u32, hour: u32) -> EventTime {
     EventTime::Zoned {
-        local: NaiveDate::from_ymd_opt(2027, 3, day)
+        local: davhaven_domain::time::date(2027, 3, day)
             .unwrap()
-            .and_hms_opt(hour, 0, 0)
-            .unwrap(),
+            .to_datetime(davhaven_domain::time::hms(hour, 0, 0).unwrap()),
         zone: TimeZoneName::parse("Europe/Berlin").unwrap(),
     }
 }
@@ -225,7 +224,7 @@ fn moving_a_timed_event_to_a_day_drops_the_end_instead_of_mixing_value_types() {
     let moved = merge_event(
         Some(&created),
         &EventData {
-            start: Some(EventTime::Date(NaiveDate::from_ymd_opt(2027, 3, 5).unwrap())),
+            start: Some(EventTime::Date(davhaven_domain::time::date(2027, 3, 5).unwrap())),
             ..EventData::default()
         },
         &context(&uid, &limits, EditScope::All),
@@ -387,7 +386,7 @@ fn event_data_reads_every_field() {
     assert_eq!(recurrence.exdates, vec![berlin(8, 10)]);
     assert_eq!(
         recurrence.rdates,
-        vec![EventTime::Date(NaiveDate::from_ymd_opt(2027, 3, 20).unwrap())]
+        vec![EventTime::Date(davhaven_domain::time::date(2027, 3, 20).unwrap())]
     );
     let organizer = data.organizer.unwrap();
     assert_eq!(organizer.common_name.as_deref(), Some("Anna"));
@@ -499,15 +498,14 @@ fn a_single_event_vanishes_with_its_only_instance() {
 }
 
 fn date(day: u32) -> EventTime {
-    EventTime::Date(NaiveDate::from_ymd_opt(2027, 3, day).unwrap())
+    EventTime::Date(davhaven_domain::time::date(2027, 3, day).unwrap())
 }
 
 fn floating(day: u32, hour: u32) -> EventTime {
     EventTime::Floating(
-        NaiveDate::from_ymd_opt(2027, 3, day)
+        davhaven_domain::time::date(2027, 3, day)
             .unwrap()
-            .and_hms_opt(hour, 0, 0)
-            .unwrap(),
+            .to_datetime(davhaven_domain::time::hms(hour, 0, 0).unwrap()),
     )
 }
 
@@ -607,8 +605,8 @@ fn removing_the_future_of_an_all_day_series_ends_it_on_the_day_before() {
     assert_eq!(
         instance_starts(&cut),
         vec![
-            Utc.with_ymd_and_hms(2027, 3, 1, 0, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(2027, 3, 8, 0, 0, 0).unwrap()
+            UtcInstant::from_fields(2027, 3, 1, 0, 0, 0).unwrap(),
+            UtcInstant::from_fields(2027, 3, 8, 0, 0, 0).unwrap()
         ]
     );
 }
@@ -629,7 +627,7 @@ fn removing_the_future_of_a_floating_series_ends_it_with_a_floating_until() {
 // ---------------------------------------------------------------------------------------------------------------
 
 fn utc(day: u32, hour: u32) -> EventTime {
-    EventTime::Utc(Utc.with_ymd_and_hms(2027, 3, day, hour, 0, 0).unwrap())
+    EventTime::Utc(UtcInstant::from_fields(2027, 3, day, hour, 0, 0).unwrap())
 }
 
 #[test]
@@ -1352,10 +1350,9 @@ fn a_nested_value_replaces_the_stored_one_as_a_whole_and_attendees_are_matched_b
     // stored one. A client that adds an exclusion with `{"recurrence": {"exdates": [..]}}` loses the rule.
     let stored = parsed(FULL);
     let exdate = EventTime::Zoned {
-        local: NaiveDate::from_ymd_opt(2027, 3, 15)
+        local: davhaven_domain::time::date(2027, 3, 15)
             .unwrap()
-            .and_hms_opt(10, 0, 0)
-            .unwrap(),
+            .to_datetime(davhaven_domain::time::hms(10, 0, 0).unwrap()),
         zone: TimeZoneName::parse("Europe/Berlin").unwrap(),
     };
     let merged = merged_with(
@@ -1449,10 +1446,10 @@ fn continuation_uid() -> Uid {
     Uid::parse("merge-2").unwrap()
 }
 
-fn instance_starts(calendar: &ParsedCalendar) -> Vec<DateTime<Utc>> {
+fn instance_starts(calendar: &ParsedCalendar) -> Vec<UtcInstant> {
     let range = crate::filter::TimeRange::new(
-        Some(Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap()),
-        Some(Utc.with_ymd_and_hms(2027, 12, 31, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 12, 31, 0, 0, 0).unwrap()),
     );
     crate::expand::expand(calendar, &range, &limits())
         .unwrap()
@@ -1461,8 +1458,8 @@ fn instance_starts(calendar: &ParsedCalendar) -> Vec<DateTime<Utc>> {
         .collect()
 }
 
-fn at(day: u32, hour: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 3, day, hour, 0, 0).unwrap()
+fn at(day: u32, hour: u32) -> UtcInstant {
+    UtcInstant::from_fields(2027, 3, day, hour, 0, 0).unwrap()
 }
 
 #[test]
@@ -1516,7 +1513,7 @@ fn a_this_and_future_edit_cuts_the_series_and_starts_a_new_one() {
         vec![at(3, 14), at(4, 14), at(5, 14)]
     );
     // Together they are the old series with the new time from the cut on.
-    let all: Vec<DateTime<Utc>> = instance_starts(&earlier)
+    let all: Vec<UtcInstant> = instance_starts(&earlier)
         .into_iter()
         .chain(instance_starts(&split.continuation))
         .collect();

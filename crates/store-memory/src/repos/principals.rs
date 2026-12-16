@@ -6,7 +6,7 @@ use super::{micros, misuse, no_nul, paginate};
 use crate::state::{PrincipalSync, TenantData};
 use crate::tx::MemTx;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarId, CalendarUserAddress, CollectionKind, Principal, PrincipalId, PrincipalKind, PrincipalName,
     PrincipalStatus, SearchCriterion,
@@ -46,7 +46,7 @@ impl TenantData {
     /// Removes a principal and everything that belongs to it (retention purge). The calendars it owned also
     /// disappear from the feed tokens of other principals (a feed token names its calendars without a reference
     /// the store could cascade).
-    fn remove_principal(&mut self, id: PrincipalId, now: DateTime<Utc>) {
+    fn remove_principal(&mut self, id: PrincipalId, now: UtcInstant) {
         let owned: Vec<CalendarId> = self
             .calendars
             .values()

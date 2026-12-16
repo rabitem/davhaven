@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use davhaven_domain::audit::TenantSettingsAudit;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{AuditActor, AuditEvent, CalendarId, DomainName, PrincipalId, Tenant, TenantId, TenantSlug};
 use uuid::Uuid;
 
@@ -229,7 +229,7 @@ pub trait OutboxQueue: Send {
     /// # Errors
     ///
     /// As [`complete_claimed`](Self::complete_claimed).
-    async fn defer_claimed(&mut self, claim: OutboxClaim, until: DateTime<Utc>, note: &str) -> Result<(), StoreError> {
+    async fn defer_claimed(&mut self, claim: OutboxClaim, until: UtcInstant, note: &str) -> Result<(), StoreError> {
         self.fail_claimed(claim, OutboxFailure::retry(note, until)).await
     }
 
@@ -259,8 +259,7 @@ pub trait RetentionRepo: Send {
     /// # Errors
     ///
     /// Store failures only.
-    async fn purge_outbox(&mut self, done_before: DateTime<Utc>, dead_before: DateTime<Utc>)
-    -> Result<u64, StoreError>;
+    async fn purge_outbox(&mut self, done_before: UtcInstant, dead_before: UtcInstant) -> Result<u64, StoreError>;
 
     /// Removes change-log rows older than `before` and raises each affected collection's `sync_min_seq` so tokens
     /// that need pruned history are rejected.
@@ -268,7 +267,7 @@ pub trait RetentionRepo: Send {
     /// # Errors
     ///
     /// Store failures only.
-    async fn prune_changes(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError>;
+    async fn prune_changes(&mut self, before: UtcInstant) -> Result<u64, StoreError>;
 
     /// Removes audit records older than `before`, one batch per call. This is the only path that deletes audit
     /// records, and the PostgreSQL adapter does not offer it to the runtime role (the audit log is append-only for
@@ -280,7 +279,7 @@ pub trait RetentionRepo: Send {
     /// # Errors
     ///
     /// Store failures only.
-    async fn purge_audit(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError>;
+    async fn purge_audit(&mut self, before: UtcInstant) -> Result<u64, StoreError>;
 
     /// [`purge_audit`](Self::purge_audit) that says whether the purge was permitted at all. Additive method: the
     /// default delegates to `purge_audit` and reports every result as [`AuditPurge::Purged`]; the PostgreSQL
@@ -289,7 +288,7 @@ pub trait RetentionRepo: Send {
     /// # Errors
     ///
     /// Store failures only.
-    async fn purge_audit_checked(&mut self, before: DateTime<Utc>) -> Result<AuditPurge, StoreError> {
+    async fn purge_audit_checked(&mut self, before: UtcInstant) -> Result<AuditPurge, StoreError> {
         self.purge_audit(before).await.map(AuditPurge::Purged)
     }
 
@@ -304,7 +303,7 @@ pub trait RetentionRepo: Send {
     /// # Errors
     ///
     /// Store failures only; `Unsupported` from stores that do not implement it.
-    async fn oldest_audit_at(&mut self) -> Result<Option<DateTime<Utc>>, StoreError> {
+    async fn oldest_audit_at(&mut self) -> Result<Option<UtcInstant>, StoreError> {
         Err(StoreError::Unsupported)
     }
 
@@ -315,7 +314,7 @@ pub trait RetentionRepo: Send {
     /// # Errors
     ///
     /// Store failures only; `Unsupported` from stores that do not implement it.
-    async fn purge_deliveries(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError> {
+    async fn purge_deliveries(&mut self, before: UtcInstant) -> Result<u64, StoreError> {
         let _ = before;
         Err(StoreError::Unsupported)
     }
@@ -325,7 +324,7 @@ pub trait RetentionRepo: Send {
     /// # Errors
     ///
     /// Store failures only.
-    async fn purge_inbox(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError>;
+    async fn purge_inbox(&mut self, before: UtcInstant) -> Result<u64, StoreError>;
 
     /// Removes idempotency keys that expired by the adapter's clock.
     ///
@@ -339,14 +338,14 @@ pub trait RetentionRepo: Send {
     /// # Errors
     ///
     /// Store failures only.
-    async fn purge_oauth_states(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError>;
+    async fn purge_oauth_states(&mut self, before: UtcInstant) -> Result<u64, StoreError>;
 
     /// Removes RSVP tokens that expired or were revoked before `before`.
     ///
     /// # Errors
     ///
     /// Store failures only.
-    async fn purge_rsvp_tokens(&mut self, before: DateTime<Utc>) -> Result<u64, StoreError>;
+    async fn purge_rsvp_tokens(&mut self, before: UtcInstant) -> Result<u64, StoreError>;
 
     /// The principals deleted before `before` (at most `limit`, oldest first). The cleanup worker purges each in
     /// its tenant's transaction, so the audit record `principal.purged` is written atomically with the purge.
@@ -356,7 +355,7 @@ pub trait RetentionRepo: Send {
     /// Store failures only.
     async fn due_principals(
         &mut self,
-        before: DateTime<Utc>,
+        before: UtcInstant,
         limit: u32,
     ) -> Result<Vec<(TenantId, PrincipalId)>, StoreError>;
 
@@ -368,7 +367,7 @@ pub trait RetentionRepo: Send {
     /// Store failures only.
     async fn due_calendars(
         &mut self,
-        before: DateTime<Utc>,
+        before: UtcInstant,
         limit: u32,
     ) -> Result<Vec<(TenantId, CalendarId)>, StoreError>;
 }
@@ -442,19 +441,19 @@ mod tests {
 
     #[async_trait]
     impl RetentionRepo for Stub {
-        async fn purge_outbox(&mut self, _done: DateTime<Utc>, _dead: DateTime<Utc>) -> Result<u64, StoreError> {
+        async fn purge_outbox(&mut self, _done: UtcInstant, _dead: UtcInstant) -> Result<u64, StoreError> {
             Ok(0)
         }
 
-        async fn prune_changes(&mut self, _before: DateTime<Utc>) -> Result<u64, StoreError> {
+        async fn prune_changes(&mut self, _before: UtcInstant) -> Result<u64, StoreError> {
             Ok(0)
         }
 
-        async fn purge_audit(&mut self, _before: DateTime<Utc>) -> Result<u64, StoreError> {
+        async fn purge_audit(&mut self, _before: UtcInstant) -> Result<u64, StoreError> {
             Ok(7)
         }
 
-        async fn purge_inbox(&mut self, _before: DateTime<Utc>) -> Result<u64, StoreError> {
+        async fn purge_inbox(&mut self, _before: UtcInstant) -> Result<u64, StoreError> {
             Ok(0)
         }
 
@@ -462,17 +461,17 @@ mod tests {
             Ok(0)
         }
 
-        async fn purge_oauth_states(&mut self, _before: DateTime<Utc>) -> Result<u64, StoreError> {
+        async fn purge_oauth_states(&mut self, _before: UtcInstant) -> Result<u64, StoreError> {
             Ok(0)
         }
 
-        async fn purge_rsvp_tokens(&mut self, _before: DateTime<Utc>) -> Result<u64, StoreError> {
+        async fn purge_rsvp_tokens(&mut self, _before: UtcInstant) -> Result<u64, StoreError> {
             Ok(0)
         }
 
         async fn due_principals(
             &mut self,
-            _before: DateTime<Utc>,
+            _before: UtcInstant,
             _limit: u32,
         ) -> Result<Vec<(TenantId, PrincipalId)>, StoreError> {
             Ok(Vec::new())
@@ -480,7 +479,7 @@ mod tests {
 
         async fn due_calendars(
             &mut self,
-            _before: DateTime<Utc>,
+            _before: UtcInstant,
             _limit: u32,
         ) -> Result<Vec<(TenantId, CalendarId)>, StoreError> {
             Ok(Vec::new())
@@ -491,7 +490,7 @@ mod tests {
     async fn the_checked_purge_reports_every_result_as_purged_unless_an_adapter_knows_better() {
         let mut stub = Stub;
         assert_eq!(
-            stub.purge_audit_checked(DateTime::UNIX_EPOCH).await,
+            stub.purge_audit_checked(UtcInstant::UNIX_EPOCH).await,
             Ok(AuditPurge::Purged(7))
         );
     }
@@ -506,7 +505,7 @@ mod tests {
     async fn the_delivery_purge_is_unsupported_by_default() {
         let mut stub = Stub;
         assert_eq!(
-            stub.purge_deliveries(DateTime::UNIX_EPOCH).await,
+            stub.purge_deliveries(UtcInstant::UNIX_EPOCH).await,
             Err(StoreError::Unsupported)
         );
     }

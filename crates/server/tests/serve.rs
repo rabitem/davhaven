@@ -556,7 +556,7 @@ async fn the_mcp_token_of_a_service_principal_comes_from_the_operator_or_from_th
     assert_eq!(grant.status, 201, "a service principal is a grantee: {}", grant.text());
 
     // 1. The operator mints a token for it (`davhaven admin principal-token create`), once: a second run finds it.
-    let expires_at = clock.now() + chrono::Duration::days(30);
+    let expires_at = clock.now() + davhaven_domain::time::days(30);
     let request = PrincipalTokenRequest {
         tenant: TenantSlug::parse("acme").unwrap(),
         principal: PrincipalName::parse("robot").unwrap(),

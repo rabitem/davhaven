@@ -706,12 +706,12 @@ async fn failed_logins_back_off_with_a_retry_after_and_the_right_password_recove
     assert_eq!(login(&app, &password, "198.51.100.9").await.0, StatusCode::OK);
 
     // The block ends; the right password works again, and the next failure blocks for twice as long.
-    clock.advance(chrono::Duration::seconds(1));
+    clock.advance(davhaven_testkit::time::SignedDuration::from_secs(1));
     assert_eq!(login(&app, &password, "203.0.113.7").await.0, StatusCode::OK);
     assert_eq!(login(&app, &wrong, "203.0.113.7").await.0, StatusCode::UNAUTHORIZED);
     let (status, retry_after) = login(&app, &wrong, "203.0.113.7").await;
     assert_eq!((status, retry_after.as_str()), (StatusCode::TOO_MANY_REQUESTS, "2"));
-    clock.advance(chrono::Duration::seconds(2));
+    clock.advance(davhaven_testkit::time::SignedDuration::from_secs(2));
     assert_eq!(login(&app, &password, "203.0.113.7").await.0, StatusCode::OK);
 }
 

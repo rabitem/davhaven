@@ -2355,8 +2355,8 @@ mod tests {
 
     #[test]
     fn grant_facts_copy_the_relevant_columns() {
-        use chrono::DateTime;
-        let now = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        use crate::time::UtcInstant;
+        let now = UtcInstant::from_timestamp(1_800_000_000, 0).unwrap();
         let entity = Grant {
             id: crate::ids::GrantId::from_uuid(uuid::Uuid::from_u128(1)),
             tenant_id: crate::ids::TenantId::from_uuid(uuid::Uuid::from_u128(2)),

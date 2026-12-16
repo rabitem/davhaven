@@ -1,7 +1,7 @@
 //! Calendars: homes, bindings, collections, collection properties and the management API's calendar resources.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     Access, BindingId, CalendarId, CalendarKind, CalendarSlug, CalendarUserAddress, ComponentKind, ErrorKind,
     GrantAccess, GrantStatus, Precondition, PrincipalId, PrincipalKind, PrincipalName, PrivilegeSet, RequestContext,
@@ -117,9 +117,9 @@ pub struct BindingView {
     /// The current sync token, which is also the `getctag`.
     pub sync_token: SyncToken,
     /// When the calendar was created.
-    pub created_at: DateTime<Utc>,
+    pub created_at: UtcInstant,
     /// When the calendar was last changed.
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: UtcInstant,
 }
 
 /// A qualified XML name.

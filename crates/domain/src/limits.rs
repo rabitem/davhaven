@@ -5,7 +5,7 @@
 //! rejects values that make no sense (zero sizes, inverted date ranges). Limits protect the server from
 //! resource exhaustion, so they are enforced where the data is parsed, not where it is stored.
 
-use chrono::{DateTime, NaiveDate, Utc};
+use crate::time::UtcInstant;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -129,20 +129,18 @@ impl IcalLimits {
     }
 
     /// The earliest accepted instant: January 1st of `min_year`, 00:00 UTC.
-    pub fn min_date_time(&self) -> Option<DateTime<Utc>> {
+    pub fn min_date_time(&self) -> Option<UtcInstant> {
         year_start(self.min_year)
     }
 
     /// The latest accepted instant: January 1st of `max_year`, 00:00 UTC.
-    pub fn max_date_time(&self) -> Option<DateTime<Utc>> {
+    pub fn max_date_time(&self) -> Option<UtcInstant> {
         year_start(self.max_year)
     }
 }
 
-fn year_start(year: i32) -> Option<DateTime<Utc>> {
-    NaiveDate::from_ymd_opt(year, 1, 1)?
-        .and_hms_opt(0, 0, 0)
-        .map(|naive| naive.and_utc())
+fn year_start(year: i32) -> Option<UtcInstant> {
+    UtcInstant::from_fields(year, 1, 1, 0, 0, 0)
 }
 
 /// Limits applied to WebDAV requests.
@@ -324,7 +322,6 @@ impl Limits {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Datelike;
 
     use super::*;
 
@@ -387,8 +384,14 @@ mod tests {
         let limits = IcalLimits::default();
         let min = limits.min_date_time().unwrap();
         let max = limits.max_date_time().unwrap();
-        assert_eq!((min.year(), min.month(), min.day()), (1900, 1, 1));
-        assert_eq!((max.year(), max.month(), max.day()), (2100, 1, 1));
+        assert_eq!(
+            (min.civil().year(), min.civil().month(), min.civil().day()),
+            (1900, 1, 1)
+        );
+        assert_eq!(
+            (max.civil().year(), max.civil().month(), max.civil().day()),
+            (2100, 1, 1)
+        );
         assert_eq!(min.to_rfc3339(), "1900-01-01T00:00:00+00:00");
     }
 

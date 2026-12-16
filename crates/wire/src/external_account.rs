@@ -4,7 +4,7 @@
 //! events into a read-only mirror calendar (PLAN 1.1: pull only). The OAuth tokens are sealed in the store and are
 //! never part of any view.
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarId, ExternalAccountId, ExternalAccountStatus, PrincipalId, PrincipalName};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -51,14 +51,18 @@ pub struct ExternalAccountView {
     pub last_error_code: Option<String>,
     /// Last successful pull since connection; absent if unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_sync_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub last_sync_at: Option<UtcInstant>,
     /// Recorded next due time, subject to availability and leases; absent if unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_sync_at: Option<DateTime<Utc>>,
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub next_sync_at: Option<UtcInstant>,
     /// When the account was connected.
-    pub created_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub created_at: UtcInstant,
     /// When the account was last changed.
-    pub updated_at: DateTime<Utc>,
+    #[schema(value_type = String, format = DateTime)]
+    pub updated_at: UtcInstant,
 }
 
 /// The body of `POST …/external-accounts`: starts the OAuth flow.
@@ -107,8 +111,8 @@ mod tests {
             last_error_code: None,
             last_sync_at: None,
             next_sync_at: None,
-            created_at: DateTime::UNIX_EPOCH,
-            updated_at: DateTime::UNIX_EPOCH,
+            created_at: UtcInstant::UNIX_EPOCH,
+            updated_at: UtcInstant::UNIX_EPOCH,
         };
         let json = serde_json::to_string(&view).unwrap();
         assert!(!json.contains("token"), "{json}");

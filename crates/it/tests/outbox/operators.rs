@@ -133,7 +133,9 @@ async fn retry_makes_a_dead_item_due_again() {
     }
     world.settle(id, Fate::Dead).await;
     assert_eq!(world.record(id).await.attempts, 12);
-    world.clock.advance(chrono::Duration::hours(3));
+    world
+        .clock
+        .advance(davhaven_testkit::time::SignedDuration::from_hours(3));
 
     let view = service.retry(&operator(), id).await.unwrap();
     assert_eq!((view.status, view.attempts), (OutboxStatus::Pending, 0));

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Duration, NaiveTime, Utc};
+use davhaven_domain::time::{SignedDuration as Duration, UtcInstant, WallTime};
 use davhaven_domain::{
     Calendar, CalendarId, CalendarKind, CalendarUserAddress, ComponentKind, Precondition, Principal, StoredObject,
     Tenant, TimeZoneName, Transparency, Uid,
@@ -243,14 +243,13 @@ pub(crate) async fn busy_of_principal_cached(
 /// `limit + 1` slots are found; the caller cuts the list and reports the truncation.
 pub(crate) fn free_slots(
     busy: &[BusyPeriod],
-    windows: &[(DateTime<Utc>, DateTime<Utc>)],
+    windows: &[(UtcInstant, UtcInstant)],
     duration: Duration,
     limit: usize,
-) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
-    let mut sorted: Vec<(DateTime<Utc>, DateTime<Utc>)> =
-        busy.iter().map(|period| (period.start, period.end)).collect();
+) -> Vec<(UtcInstant, UtcInstant)> {
+    let mut sorted: Vec<(UtcInstant, UtcInstant)> = busy.iter().map(|period| (period.start, period.end)).collect();
     sorted.sort();
-    let mut slots: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+    let mut slots: Vec<(UtcInstant, UtcInstant)> = Vec::new();
     // The windows come in ascending order: what ended before a window starts is never looked at again.
     let mut first = 0_usize;
     for (window_start, window_end) in windows {
@@ -258,7 +257,7 @@ pub(crate) fn free_slots(
             first += 1;
         }
         let mut cursor = *window_start;
-        let mut stretches: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
+        let mut stretches: Vec<(UtcInstant, UtcInstant)> = Vec::new();
         for (start, end) in sorted.get(first..).unwrap_or_default() {
             if *end <= cursor {
                 continue;
@@ -292,7 +291,7 @@ pub(crate) fn free_slots(
 }
 
 /// The next full quarter of an hour at or after `at` (UTC).
-fn round_up_to_quarter(at: DateTime<Utc>) -> DateTime<Utc> {
+fn round_up_to_quarter(at: UtcInstant) -> UtcInstant {
     const QUARTER: i64 = 15 * 60;
     let seconds = at.timestamp();
     let rounded = seconds.div_euclid(QUARTER) * QUARTER;
@@ -301,35 +300,31 @@ fn round_up_to_quarter(at: DateTime<Utc>) -> DateTime<Utc> {
     } else {
         rounded + QUARTER
     };
-    DateTime::from_timestamp(target, 0).unwrap_or(at)
+    UtcInstant::from_timestamp(target, 0).unwrap_or(at)
 }
 
 /// The working windows inside `range`: one per local day between `start` and `end` in `zone` (days on which the
 /// window does not exist, or is empty, are skipped), clipped to the range. Without working hours the range itself
 /// is the only window.
 pub(crate) fn working_windows(
-    range: (DateTime<Utc>, DateTime<Utc>),
-    hours: Option<(NaiveTime, NaiveTime)>,
+    range: (UtcInstant, UtcInstant),
+    hours: Option<(WallTime, WallTime)>,
     zone: TimeZoneName,
-) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+) -> Vec<(UtcInstant, UtcInstant)> {
     let Some((from, until)) = hours else {
         return vec![range];
     };
     if until <= from {
         return Vec::new();
     }
-    let tz = zone.tz();
-    let first = range.0.with_timezone(&tz).date_naive();
-    let last = range.1.with_timezone(&tz).date_naive();
+    let (Some(first), Some(last)) = (zone.to_local(range.0), zone.to_local(range.1)) else {
+        return Vec::new();
+    };
+    let (first, last) = (first.date(), last.date());
     let mut windows = Vec::new();
-    let mut day = first.pred_opt().unwrap_or(first);
+    let mut day = first.yesterday().ok().unwrap_or(first);
     while day <= last {
-        let local = |time: NaiveTime| {
-            use chrono::TimeZone as _;
-            tz.from_local_datetime(&day.and_time(time))
-                .earliest()
-                .map(|at| at.with_timezone(&Utc))
-        };
+        let local = |time: WallTime| zone.resolve_local(day.to_datetime(time));
         if let (Some(start), Some(end)) = (local(from), local(until)) {
             let start = start.max(range.0);
             let end = end.min(range.1);
@@ -337,7 +332,7 @@ pub(crate) fn working_windows(
                 windows.push((start, end));
             }
         }
-        match day.succ_opt() {
+        match day.tomorrow().ok() {
             Some(next) => day = next,
             None => break,
         }
@@ -361,15 +356,15 @@ pub(crate) fn union(lists: Vec<Vec<BusyPeriod>>) -> Vec<BusyPeriod> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
-    fn at(day: u32, hour: u32, minute: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2027, 3, day, hour, minute, 0).unwrap()
+    fn at(day: u32, hour: u32, minute: u32) -> UtcInstant {
+        UtcInstant::from_fields(2027, 3, day, hour, minute, 0).unwrap()
     }
 
-    fn busy(start: DateTime<Utc>, end: DateTime<Utc>, kind: BusyKind) -> BusyPeriod {
+    fn busy(start: UtcInstant, end: UtcInstant, kind: BusyKind) -> BusyPeriod {
         BusyPeriod { start, end, kind }
     }
 
@@ -405,7 +400,7 @@ mod tests {
     fn slots_fill_the_free_stretches_on_quarter_hours() {
         let periods = [busy(at(1, 9, 0), at(1, 10, 10), BusyKind::Busy)];
         let window = [(at(1, 8, 0), at(1, 12, 0))];
-        let slots = free_slots(&periods, &window, Duration::minutes(30), 10);
+        let slots = free_slots(&periods, &window, Duration::from_mins(30), 10);
         assert_eq!(
             slots,
             vec![
@@ -423,22 +418,22 @@ mod tests {
     fn the_search_stops_one_past_the_limit_and_skips_what_does_not_fit() {
         let window = [(at(1, 8, 0), at(1, 12, 0))];
         assert_eq!(
-            free_slots(&[], &window, Duration::hours(1), 2).len(),
+            free_slots(&[], &window, Duration::from_hours(1), 2).len(),
             3,
             "limit + 1 tells the caller to truncate"
         );
-        let nothing: Vec<(DateTime<Utc>, DateTime<Utc>)> = Vec::new();
-        assert_eq!(free_slots(&[], &window, Duration::hours(5), 2), nothing);
+        let nothing: Vec<(UtcInstant, UtcInstant)> = Vec::new();
+        assert_eq!(free_slots(&[], &window, Duration::from_hours(5), 2), nothing);
         let all_day = [busy(at(1, 0, 0), at(2, 0, 0), BusyKind::BusyUnavailable)];
-        assert_eq!(free_slots(&all_day, &window, Duration::minutes(15), 5), nothing);
+        assert_eq!(free_slots(&all_day, &window, Duration::from_mins(15), 5), nothing);
     }
 
     #[test]
     fn working_windows_follow_the_local_day_and_the_range() {
         let berlin = TimeZoneName::parse("Europe/Berlin").unwrap();
         let (from, until) = (
-            NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
-            NaiveTime::from_hms_opt(17, 0, 0).unwrap(),
+            davhaven_domain::time::hms(9, 0, 0).unwrap(),
+            davhaven_domain::time::hms(17, 0, 0).unwrap(),
         );
         let hours = Some((from, until));
         let windows = working_windows((at(1, 0, 0), at(3, 0, 0)), hours, berlin);
@@ -451,7 +446,7 @@ mod tests {
             vec![(at(1, 0, 0), at(2, 0, 0))]
         );
         let backwards = working_windows((at(1, 0, 0), at(2, 0, 0)), Some((until, from)), berlin);
-        assert_eq!(backwards, Vec::<(DateTime<Utc>, DateTime<Utc>)>::new());
+        assert_eq!(backwards, Vec::<(UtcInstant, UtcInstant)>::new());
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! certificates of the signer and the chain, and one `SignerInfo` with signed attributes (content type, signing time and
 //! the SHA-256 digest of the profile) that the signature covers.
 
-use chrono::{DateTime, Datelike as _, Utc};
+use davhaven_domain::time::UtcInstant;
 use ring::digest::{SHA256, digest};
 
 use super::der::{
@@ -58,11 +58,11 @@ fn attribute(kind: &[u8], value: &[u8]) -> Vec<u8> {
 }
 
 /// The signing time as RFC 5652 section 11.3 writes it: `UTCTime` until 2049, `GeneralizedTime` from 2050.
-fn time_value(at: DateTime<Utc>) -> Vec<u8> {
-    if (1950..2050).contains(&at.year()) {
-        tlv(UTC_TIME, at.format("%y%m%d%H%M%SZ").to_string().as_bytes())
+fn time_value(at: UtcInstant) -> Vec<u8> {
+    if (1950..2050).contains(&at.civil().year()) {
+        tlv(UTC_TIME, at.strftime("%y%m%d%H%M%SZ").to_string().as_bytes())
     } else {
-        tlv(GENERALIZED_TIME, at.format("%Y%m%d%H%M%SZ").to_string().as_bytes())
+        tlv(GENERALIZED_TIME, at.strftime("%Y%m%d%H%M%SZ").to_string().as_bytes())
     }
 }
 
@@ -76,7 +76,7 @@ fn time_value(at: DateTime<Utc>) -> Vec<u8> {
 /// Whatever `sign` returns.
 pub(crate) fn signed_data<E>(
     content: &[u8],
-    signed_at: DateTime<Utc>,
+    signed_at: UtcInstant,
     certificates: &[Certificate],
     algorithm: Algorithm,
     sign: impl FnOnce(&[u8]) -> Result<Vec<u8>, E>,

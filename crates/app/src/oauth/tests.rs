@@ -2,7 +2,7 @@
 //! callback, the account and its mirror, the disconnection, who may do it, which tenant it reaches) runs against the in-memory
 //! store in `davhaven-it` (`providers`), with the fake provider.
 
-use chrono::DateTime;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarSlug, ErrorKind};
 use uuid::Uuid;
 
@@ -21,8 +21,8 @@ fn external_account(sync_state: serde_json::Value, last_error: Option<&str>) -> 
         sync_state,
         status: ExternalAccountStatus::Active,
         last_error: last_error.map(str::to_owned),
-        created_at: DateTime::UNIX_EPOCH,
-        updated_at: DateTime::UNIX_EPOCH,
+        created_at: UtcInstant::UNIX_EPOCH,
+        updated_at: UtcInstant::UNIX_EPOCH,
         version: 1,
     }
 }
@@ -154,7 +154,7 @@ fn the_primary_calendar_is_mirrored_else_the_first() {
 #[test]
 fn the_project_ships_google_and_microsoft_and_a_state_lives_ten_minutes() {
     assert_eq!(KNOWN_PROVIDERS, ["google", "microsoft"]);
-    assert_eq!(STATE_TTL.num_seconds(), 600);
+    assert_eq!(STATE_TTL.as_secs(), 600);
 }
 
 #[tokio::test]

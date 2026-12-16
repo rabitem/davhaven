@@ -32,7 +32,7 @@ mod write;
 #[cfg(test)]
 mod tests;
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{IcalLimits, TimeZoneName, Uid};
 
 pub(crate) use instances::{instance_set, master_index, override_from_master, override_index, put_param, set_param};
@@ -57,7 +57,7 @@ pub struct MergeContext<'a> {
     /// The UID of the object (the stored one when updating).
     pub uid: &'a Uid,
     /// The `DTSTAMP`/`LAST-MODIFIED` to write (from the `Clock`).
-    pub now: DateTime<Utc>,
+    pub now: UtcInstant,
     /// The zone that floating and all-day values are interpreted in when a zone is needed.
     pub default_zone: TimeZoneName,
     /// Which instances an edit of a recurring event applies to.

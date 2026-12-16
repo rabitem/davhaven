@@ -31,8 +31,8 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use davhaven_domain::RequestContext;
+use davhaven_domain::time::UtcInstant;
 
 use crate::error::AppResult;
 
@@ -95,7 +95,7 @@ pub enum IdempotencyOutcome {
 /// returns [`Reservation::unfenced`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reservation {
-    lease_until: Option<DateTime<Utc>>,
+    lease_until: Option<UtcInstant>,
 }
 
 impl Reservation {
@@ -105,14 +105,14 @@ impl Reservation {
     }
 
     /// The reservation of a claim that holds the key until `lease_until`.
-    pub const fn leased(lease_until: DateTime<Utc>) -> Self {
+    pub const fn leased(lease_until: UtcInstant) -> Self {
         Self {
             lease_until: Some(lease_until),
         }
     }
 
     /// The end of the lease the claim took, if the service fences.
-    pub const fn lease_until(&self) -> Option<DateTime<Utc>> {
+    pub const fn lease_until(&self) -> Option<UtcInstant> {
         self.lease_until
     }
 }
@@ -236,7 +236,7 @@ pub trait IdempotencyService: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone as _;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{Actor, Channel, RequestId, ScopeSet, TenantId, TokenId};
     use tokio::sync::Mutex;
     use uuid::Uuid;
@@ -293,7 +293,7 @@ mod tests {
 
     #[test]
     fn a_reservation_remembers_its_lease_or_none() {
-        let until = Utc.with_ymd_and_hms(2027, 1, 1, 0, 1, 30).unwrap();
+        let until = UtcInstant::from_fields(2027, 1, 1, 0, 1, 30).unwrap();
         assert_eq!(Reservation::unfenced().lease_until(), None);
         assert_eq!(Reservation::leased(until).lease_until(), Some(until));
         assert_ne!(Reservation::unfenced(), Reservation::leased(until));

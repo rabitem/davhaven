@@ -5,7 +5,7 @@
 //! values are escaped. The builder writes what it is told and never validates; tests that need invalid or odd
 //! calendars add raw properties with [`EventBuilder::property`].
 
-use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use davhaven_domain::time::{CivilDate, CivilTime, UtcInstant};
 use davhaven_domain::{Classification, ComponentKind, CuType, EventStatus, PartStat, Role, Transparency};
 
 /// The product identifier of generated calendars.
@@ -18,31 +18,30 @@ const FOLD_AT: usize = 75;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum When {
     /// An absolute time in UTC (`20270301T090000Z`).
-    Utc(DateTime<Utc>),
+    Utc(UtcInstant),
     /// A local time in a named zone (`TZID=Europe/Berlin:20270301T100000`).
     Zoned {
         /// The IANA zone name written to the `TZID` parameter.
         tzid: String,
         /// The local date and time.
-        local: NaiveDateTime,
+        local: CivilTime,
     },
     /// A local time without zone (`20270301T100000`).
-    Floating(NaiveDateTime),
+    Floating(CivilTime),
     /// A whole day (`VALUE=DATE:20270301`).
-    Date(NaiveDate),
+    Date(CivilDate),
 }
 
 impl When {
     /// A UTC time from calendar fields; the unrepresentable combination `None`.
     pub fn utc(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> Option<Self> {
-        Utc.with_ymd_and_hms(year, month, day, hour, minute, 0)
-            .single()
-            .map(Self::Utc)
+        UtcInstant::from_fields(year, month, day, hour, minute, 0).map(Self::Utc)
     }
 
     /// A zoned local time from calendar fields; the unrepresentable combination `None`.
     pub fn zoned(tzid: &str, year: i32, month: u32, day: u32, hour: u32, minute: u32) -> Option<Self> {
-        let local = NaiveDate::from_ymd_opt(year, month, day)?.and_hms_opt(hour, minute, 0)?;
+        let local =
+            davhaven_domain::time::date(year, month, day)?.to_datetime(davhaven_domain::time::hms(hour, minute, 0)?);
         Some(Self::Zoned {
             tzid: tzid.to_owned(),
             local,
@@ -51,17 +50,17 @@ impl When {
 
     /// A whole day from calendar fields; the unrepresentable combination `None`.
     pub fn date(year: i32, month: u32, day: u32) -> Option<Self> {
-        NaiveDate::from_ymd_opt(year, month, day).map(Self::Date)
+        davhaven_domain::time::date(year, month, day).map(Self::Date)
     }
 
     /// The `;`-prefixed parameters and the value of a content line, as `(params, value)`.
     fn render(&self) -> (String, String) {
         const LOCAL: &str = "%Y%m%dT%H%M%S";
         match self {
-            Self::Utc(time) => (String::new(), time.format("%Y%m%dT%H%M%SZ").to_string()),
-            Self::Zoned { tzid, local } => (format!(";TZID={tzid}"), local.format(LOCAL).to_string()),
-            Self::Floating(local) => (String::new(), local.format(LOCAL).to_string()),
-            Self::Date(date) => (";VALUE=DATE".to_owned(), date.format("%Y%m%d").to_string()),
+            Self::Utc(time) => (String::new(), time.strftime("%Y%m%dT%H%M%SZ").to_string()),
+            Self::Zoned { tzid, local } => (format!(";TZID={tzid}"), local.strftime(LOCAL).to_string()),
+            Self::Floating(local) => (String::new(), local.strftime(LOCAL).to_string()),
+            Self::Date(date) => (";VALUE=DATE".to_owned(), date.strftime("%Y%m%d").to_string()),
         }
     }
 }
@@ -162,7 +161,7 @@ impl Attendee {
 pub struct EventBuilder {
     component: ComponentKind,
     uid: String,
-    dtstamp: DateTime<Utc>,
+    dtstamp: UtcInstant,
     summary: Option<String>,
     description: Option<String>,
     location: Option<String>,
@@ -183,7 +182,7 @@ impl EventBuilder {
         Self {
             component,
             uid: uid.to_owned(),
-            dtstamp: DateTime::UNIX_EPOCH,
+            dtstamp: UtcInstant::UNIX_EPOCH,
             summary: None,
             description: None,
             location: None,
@@ -203,10 +202,7 @@ impl EventBuilder {
     /// A `VEVENT` with the given `UID`. The `DTSTAMP` is 2027-01-01T00:00:00Z unless [`Self::dtstamp`] sets one.
     pub fn event(uid: &str) -> Self {
         let mut builder = Self::new(ComponentKind::Event, uid);
-        builder.dtstamp = Utc
-            .with_ymd_and_hms(2027, 1, 1, 0, 0, 0)
-            .single()
-            .unwrap_or(DateTime::UNIX_EPOCH);
+        builder.dtstamp = UtcInstant::from_fields(2027, 1, 1, 0, 0, 0).unwrap_or(UtcInstant::UNIX_EPOCH);
         builder
     }
 
@@ -226,7 +222,7 @@ impl EventBuilder {
 
     /// Sets the `DTSTAMP`.
     #[must_use]
-    pub fn dtstamp(mut self, stamp: DateTime<Utc>) -> Self {
+    pub fn dtstamp(mut self, stamp: UtcInstant) -> Self {
         self.dtstamp = stamp;
         self
     }
@@ -337,7 +333,7 @@ impl EventBuilder {
             format!("PRODID:{PRODID}"),
             format!("BEGIN:{name}"),
             format!("UID:{}", self.uid),
-            format!("DTSTAMP:{}", self.dtstamp.format("%Y%m%dT%H%M%SZ")),
+            format!("DTSTAMP:{}", self.dtstamp.strftime("%Y%m%dT%H%M%SZ")),
         ];
         if let Some(start) = &self.start {
             let (params, value) = start.render();
@@ -482,10 +478,9 @@ mod tests {
         assert!(ics.contains("DTEND;VALUE=DATE:20270302\r\n"), "{ics}");
         let floating = EventBuilder::event("f")
             .starts(Some(When::Floating(
-                NaiveDate::from_ymd_opt(2027, 3, 1)
+                davhaven_domain::time::date(2027, 3, 1)
                     .unwrap()
-                    .and_hms_opt(8, 30, 5)
-                    .unwrap(),
+                    .to_datetime(davhaven_domain::time::hms(8, 30, 5).unwrap()),
             )))
             .build();
         assert!(floating.contains("DTSTART:20270301T083005\r\n"), "{floating}");
@@ -563,7 +558,7 @@ mod tests {
 
     #[test]
     fn the_dtstamp_can_be_set() {
-        let stamp = Utc.with_ymd_and_hms(2030, 5, 6, 7, 8, 9).unwrap();
+        let stamp = UtcInstant::from_fields(2030, 5, 6, 7, 8, 9).unwrap();
         assert!(
             EventBuilder::event("e")
                 .dtstamp(stamp)

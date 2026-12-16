@@ -3,7 +3,7 @@
 //! The notification collection of a principal holds these documents; clients read them, show the invitation and
 //! delete the resource afterwards. The bodies are produced here, once, when the notification is created.
 
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarUserAddress, ComponentKind, GrantAccess};
 
 const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CS:notification xmlns:D=\"DAV:\" \
@@ -25,8 +25,8 @@ pub(super) fn escape(text: &str) -> String {
     out
 }
 
-fn stamp(at: DateTime<Utc>) -> String {
-    at.format("%Y%m%dT%H%M%SZ").to_string()
+fn stamp(at: UtcInstant) -> String {
+    at.strftime("%Y%m%dT%H%M%SZ").to_string()
 }
 
 fn element(name: &str, text: &str) -> String {
@@ -35,7 +35,7 @@ fn element(name: &str, text: &str) -> String {
 
 /// What an invitation tells the sharee.
 pub(super) struct Invitation<'a> {
-    pub(super) at: DateTime<Utc>,
+    pub(super) at: UtcInstant,
     pub(super) invite_uid: &'a str,
     pub(super) sharee: &'a CalendarUserAddress,
     pub(super) access: GrantAccess,
@@ -95,7 +95,7 @@ fn document(lines: &[String]) -> String {
 
 /// What a reply tells the owner.
 pub(super) struct Reply<'a> {
-    pub(super) at: DateTime<Utc>,
+    pub(super) at: UtcInstant,
     pub(super) accepted: bool,
     pub(super) sharee: &'a CalendarUserAddress,
     pub(super) sharee_name: &'a str,
@@ -132,7 +132,7 @@ pub(super) fn reply(reply: &Reply<'_>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn an_invitation_names_everything_a_client_shows() {
-        let at = Utc.with_ymd_and_hms(2027, 1, 2, 3, 4, 5).unwrap();
+        let at = UtcInstant::from_fields(2027, 1, 2, 3, 4, 5).unwrap();
         let sharee = address("mailto:rita@acme.example");
         let organizer = address("mailto:olivia@acme.example");
         let xml = invite(&Invitation {
@@ -190,7 +190,7 @@ mod tests {
         let sharee = address("mailto:ben@acme.example");
         let organizer = address("mailto:anna@acme.example");
         let invitation = invite(&Invitation {
-            at: Utc.with_ymd_and_hms(2027, 1, 1, 0, 3, 0).unwrap(),
+            at: UtcInstant::from_fields(2027, 1, 1, 0, 3, 0).unwrap(),
             invite_uid: "7b2c4f10-4d2e-4f55-9a3e-0d3b2a6c1e11",
             sharee: &sharee,
             access: GrantAccess::ReadWrite,
@@ -202,7 +202,7 @@ mod tests {
         });
         assert_eq!(invitation, fixture("notification-invite.xml"));
         let answer = reply(&Reply {
-            at: Utc.with_ymd_and_hms(2027, 1, 1, 0, 5, 0).unwrap(),
+            at: UtcInstant::from_fields(2027, 1, 1, 0, 5, 0).unwrap(),
             accepted: true,
             sharee: &sharee,
             sharee_name: "Ben Baker",
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_reply_tells_the_owner_what_the_sharee_answered() {
-        let at = Utc.with_ymd_and_hms(2027, 1, 2, 3, 4, 5).unwrap();
+        let at = UtcInstant::from_fields(2027, 1, 2, 3, 4, 5).unwrap();
         let sharee = address("mailto:rita@acme.example");
         for (accepted, element) in [(true, "<CS:invite-accepted/>"), (false, "<CS:invite-declined/>")] {
             let xml = reply(&Reply {

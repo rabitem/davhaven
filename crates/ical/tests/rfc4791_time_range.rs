@@ -10,15 +10,16 @@
     reason = "the helpers of an integration test crate are not covered by allow-unwrap-in-tests"
 )]
 
-use chrono::{DateTime, TimeZone, Utc};
 use davhaven_domain::IcalLimits;
+use davhaven_domain::time::UtcInstant;
 use davhaven_ical::expand::expand;
 use davhaven_ical::filter::{CalendarFilter, CompFilter, TimeRange, matches};
 use davhaven_ical::parse::ParsedCalendar;
 use davhaven_ical::validate::parse_and_validate;
 
-fn h(hour: u32) -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2027, 3, 1, 0, 0, 0).unwrap() + chrono::Duration::hours(i64::from(hour))
+fn h(hour: u32) -> UtcInstant {
+    UtcInstant::from_fields(2027, 3, 1, 0, 0, 0).unwrap()
+        + davhaven_domain::time::SignedDuration::from_hours(i64::from(hour))
 }
 
 fn object(kind: &str, body: &str) -> ParsedCalendar {
@@ -48,7 +49,7 @@ fn filter(component: &str, range: TimeRange) -> CalendarFilter {
     }
 }
 
-fn hit(calendar: &ParsedCalendar, component: &str, start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) -> bool {
+fn hit(calendar: &ParsedCalendar, component: &str, start: Option<UtcInstant>, end: Option<UtcInstant>) -> bool {
     matches(
         calendar,
         &filter(component, TimeRange::new(start, end)),
@@ -137,13 +138,13 @@ fn all_day_events_without_end_last_one_day() {
     );
     let calendar = object("VEVENT", "DTSTART;VALUE=DATE:20270301\r\n");
     let next_day = (
-        Utc.with_ymd_and_hms(2027, 3, 2, 0, 0, 0).unwrap(),
-        Utc.with_ymd_and_hms(2027, 3, 3, 0, 0, 0).unwrap(),
+        UtcInstant::from_fields(2027, 3, 2, 0, 0, 0).unwrap(),
+        UtcInstant::from_fields(2027, 3, 3, 0, 0, 0).unwrap(),
     );
     assert!(!hit(&calendar, "VEVENT", Some(next_day.0), Some(next_day.1)));
     let previous = (
-        Utc.with_ymd_and_hms(2027, 2, 27, 0, 0, 0).unwrap(),
-        Utc.with_ymd_and_hms(2027, 3, 1, 0, 0, 0).unwrap(),
+        UtcInstant::from_fields(2027, 2, 27, 0, 0, 0).unwrap(),
+        UtcInstant::from_fields(2027, 3, 1, 0, 0, 0).unwrap(),
     );
     assert!(!hit(&calendar, "VEVENT", Some(previous.0), Some(previous.1)));
 }
@@ -287,8 +288,8 @@ fn recurring_events_match_when_one_instance_does() {
     );
     let day = |d: u32, from: u32, to: u32| {
         (
-            Utc.with_ymd_and_hms(2027, 3, d, from, 0, 0).unwrap(),
-            Utc.with_ymd_and_hms(2027, 3, d, to, 0, 0).unwrap(),
+            UtcInstant::from_fields(2027, 3, d, from, 0, 0).unwrap(),
+            UtcInstant::from_fields(2027, 3, d, to, 0, 0).unwrap(),
         )
     };
     for (range, expected) in [

@@ -8,8 +8,8 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::http::header::ETAG;
-use chrono::{DateTime, Utc};
 use davhaven_app::services::{DeleteEventOptions, EventWrite, ObjectFilter, ObjectSelector, TimeRange};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarSlug, ExternalKey, PrincipalName, TenantSlug};
 use davhaven_http::{Authenticated, EdgeProblem};
 use davhaven_wire::mcp::ChangeScope;
@@ -38,10 +38,10 @@ pub(crate) fn router() -> OpenApiRouter<ApiState> {
 pub(crate) struct ObjectsQuery {
     /// Only objects that end after this instant (RFC 3339, written with `Z`; encode `+` as `%2B`).
     #[param(value_type = Option<String>, format = DateTime)]
-    start: Option<DateTime<Utc>>,
+    start: Option<UtcInstant>,
     /// Only objects that start before this instant (RFC 3339).
     #[param(value_type = Option<String>, format = DateTime)]
-    end: Option<DateTime<Utc>>,
+    end: Option<UtcInstant>,
     /// Only the object with this external key.
     #[param(value_type = Option<String>)]
     external_key: Option<ExternalKey>,

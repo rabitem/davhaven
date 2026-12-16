@@ -179,7 +179,9 @@ const MAX_FAILURES: u32 = 500;
 const FAILURE_BUCKETS: [&str; 2] = [RateKey::AUTH_LOGIN_IP, RateKey::AUTH_IP];
 
 fn advance(clock: &ManualClock, by: Duration) {
-    clock.advance(chrono::Duration::from_std(by).unwrap_or(chrono::Duration::MAX));
+    clock.advance(
+        davhaven_domain::time::SignedDuration::try_from(by).unwrap_or(davhaven_domain::time::SignedDuration::MAX),
+    );
 }
 
 /// Records failures of `key` until the key is blocked and returns the wait of the first block.

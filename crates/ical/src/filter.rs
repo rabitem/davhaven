@@ -5,7 +5,7 @@
 //! [`matches()`]. The structure follows RFC 4791 section 9.7: nested component filters, property filters with
 //! text matching and parameter filters, and `time-range` restrictions at component and property level.
 
-use chrono::{DateTime, Months, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{IcalLimits, TimeZoneName};
 
 use crate::error::{IcalError, LimitKind};
@@ -15,14 +15,14 @@ use crate::parse::ParsedCalendar;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TimeRange {
     /// The inclusive start, or `None` for "from the beginning of time".
-    pub start: Option<DateTime<Utc>>,
+    pub start: Option<UtcInstant>,
     /// The exclusive end, or `None` for "until the end of time".
-    pub end: Option<DateTime<Utc>>,
+    pub end: Option<UtcInstant>,
 }
 
 impl TimeRange {
     /// Creates a range.
-    pub const fn new(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) -> Self {
+    pub const fn new(start: Option<UtcInstant>, end: Option<UtcInstant>) -> Self {
         Self { start, end }
     }
 
@@ -73,13 +73,13 @@ impl TimeRange {
     }
 
     /// Whether the instant lies in the range.
-    pub fn contains(&self, instant: DateTime<Utc>) -> bool {
+    pub fn contains(&self, instant: UtcInstant) -> bool {
         self.start.is_none_or(|start| instant >= start) && self.end.is_none_or(|end| instant < end)
     }
 
     /// Whether the interval `[start, end)` overlaps the range. An empty interval (`start == end`) overlaps when
     /// its instant lies inside the range (RFC 4791 section 9.9).
-    pub fn overlaps(&self, start: DateTime<Utc>, end: DateTime<Utc>) -> bool {
+    pub fn overlaps(&self, start: UtcInstant, end: UtcInstant) -> bool {
         if start == end {
             return self.contains(start);
         }
@@ -186,10 +186,13 @@ fn validate_range(range: &TimeRange, limits: &IcalLimits) -> Result<(), IcalErro
 }
 
 /// A span may not exceed `max_time_range_years` (PLAN 2.15: ten years).
-fn check_span(start: DateTime<Utc>, end: DateTime<Utc>, limits: &IcalLimits) -> Result<(), IcalError> {
+fn check_span(start: UtcInstant, end: UtcInstant, limits: &IcalLimits) -> Result<(), IcalError> {
     let months = limits.max_time_range_years.saturating_mul(12);
-    if start
-        .checked_add_months(Months::new(months))
+    if jiff::Span::new()
+        .try_months(i64::from(months))
+        .ok()
+        .and_then(|span| start.civil().checked_add(span).ok())
+        .and_then(UtcInstant::from_utc)
         .is_none_or(|latest| end > latest)
     {
         return Err(IcalError::Limit(LimitKind::TimeRange));
@@ -282,15 +285,15 @@ pub fn matches_in_zone(
 
 #[cfg(test)]
 mod tests {
-    use chrono::TimeZone;
+    use davhaven_domain::time::UtcInstant;
 
     use super::*;
 
-    fn at(year: i32, month: u32, day: u32, hour: u32) -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(year, month, day, hour, 0, 0).unwrap()
+    fn at(year: i32, month: u32, day: u32, hour: u32) -> UtcInstant {
+        UtcInstant::from_fields(year, month, day, hour, 0, 0).unwrap()
     }
 
-    fn range(start: Option<DateTime<Utc>>, end: Option<DateTime<Utc>>) -> TimeRange {
+    fn range(start: Option<UtcInstant>, end: Option<UtcInstant>) -> TimeRange {
         TimeRange::new(start, end)
     }
 

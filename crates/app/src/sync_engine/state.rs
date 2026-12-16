@@ -6,8 +6,8 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
 use davhaven_domain::ExternalAccountStatus;
+use davhaven_domain::time::{SignedDuration as TimeDelta, UtcInstant};
 use davhaven_ports::{PortError, PortErrorKind};
 use serde::{Deserialize, Serialize};
 
@@ -22,13 +22,13 @@ pub(crate) struct SyncState {
     pub(crate) cursor: Option<String>,
     /// When the next pull is due; an account without it is due at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) next_sync_at: Option<DateTime<Utc>>,
+    pub(crate) next_sync_at: Option<UtcInstant>,
     /// Until when a worker holds the account: another worker leaves it alone before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) lease_until: Option<DateTime<Utc>>,
+    pub(crate) lease_until: Option<UtcInstant>,
     /// When the last pull succeeded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) last_sync_at: Option<DateTime<Utc>>,
+    pub(crate) last_sync_at: Option<UtcInstant>,
     /// How many pulls failed in a row.
     #[serde(default)]
     pub(crate) failures: u32,
@@ -46,22 +46,22 @@ impl SyncState {
     }
 
     /// Whether a worker may take the account at `now`: its next pull is due and nobody holds it.
-    pub(crate) fn is_due(&self, now: DateTime<Utc>) -> bool {
+    pub(crate) fn is_due(&self, now: UtcInstant) -> bool {
         self.next_sync_at.is_none_or(|at| at <= now) && self.lease_until.is_none_or(|until| until <= now)
     }
 
     /// When the account is due, for ordering: the one that waited longest is pulled first.
-    pub(crate) fn due_at(&self) -> DateTime<Utc> {
-        self.next_sync_at.unwrap_or(DateTime::<Utc>::MIN_UTC)
+    pub(crate) fn due_at(&self) -> UtcInstant {
+        self.next_sync_at.unwrap_or(UtcInstant::MIN)
     }
 }
 
 /// `now` plus `delay`, saturating.
-pub(crate) fn after(now: DateTime<Utc>, delay: Duration) -> DateTime<Utc> {
-    TimeDelta::from_std(delay)
+pub(crate) fn after(now: UtcInstant, delay: Duration) -> UtcInstant {
+    TimeDelta::try_from(delay)
         .ok()
-        .and_then(|delay| now.checked_add_signed(delay))
-        .unwrap_or(DateTime::<Utc>::MAX_UTC)
+        .and_then(|delay| now.checked_add(delay))
+        .unwrap_or(UtcInstant::MAX)
 }
 
 /// The wait after `failures` pulls that failed in a row: a third of the interval, doubling with every failure, at most
@@ -168,8 +168,8 @@ impl Failure {
 mod tests {
     use super::*;
 
-    fn at(seconds: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp(1_800_000_000 + seconds, 0).unwrap()
+    fn at(seconds: i64) -> UtcInstant {
+        UtcInstant::from_timestamp(1_800_000_000 + seconds, 0).unwrap()
     }
 
     #[test]
@@ -231,7 +231,7 @@ mod tests {
         );
         assert_eq!(backoff(interval, u32::MAX, longest), longest, "no overflow");
         assert_eq!(after(at(0), Duration::from_secs(90)), at(90));
-        assert_eq!(after(at(0), Duration::MAX), DateTime::<Utc>::MAX_UTC);
+        assert_eq!(after(at(0), Duration::MAX), UtcInstant::MAX);
     }
 
     #[test]

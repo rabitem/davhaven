@@ -14,12 +14,12 @@ use davhaven_testkit::davhaven_domain::{
 use davhaven_testkit::davhaven_fixtures::event::{EventBuilder, When};
 use davhaven_testkit::davhaven_wire::mcp::ChangeScope;
 use davhaven_testkit::davhaven_wire::{ChangeKind, EventView, GrantWrite};
-use chrono::{TimeZone, Utc};
+use davhaven_testkit::time::UtcInstant;
 
 use super::support::{Fixture, Org, Person, World, fixture, ics};
 
 fn utc(day: u32, hour: u32) -> EventTime {
-    EventTime::Utc(Utc.with_ymd_and_hms(2027, 3, day, hour, 0, 0).unwrap())
+    EventTime::Utc(UtcInstant::from_fields(2027, 3, day, hour, 0, 0).unwrap())
 }
 
 fn data(summary: &str, day: u32, hour: u32) -> EventData {
@@ -1142,8 +1142,8 @@ async fn events_are_listed_by_range_and_key_in_pages_with_cursors_that_belong_to
 
     // Filters: a time range, an external key.
     let range = TimeRange::new(
-        Some(Utc.with_ymd_and_hms(2027, 3, 2, 0, 0, 0).unwrap()),
-        Some(Utc.with_ymd_and_hms(2027, 3, 4, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 3, 2, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 3, 4, 0, 0, 0).unwrap()),
     );
     let ranged = world
         .services
@@ -1375,8 +1375,8 @@ async fn search_expands_recurring_events_into_instances_inside_the_range() {
         .unwrap();
     let mcp = world.mcp(&acme, &anna, &[Scope::McpRead]);
     let range = TimeRange::new(
-        Some(Utc.with_ymd_and_hms(2027, 3, 2, 0, 0, 0).unwrap()),
-        Some(Utc.with_ymd_and_hms(2027, 3, 4, 12, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 3, 2, 0, 0, 0).unwrap()),
+        Some(UtcInstant::from_fields(2027, 3, 4, 12, 0, 0).unwrap()),
     );
     let found = world
         .services
@@ -1942,8 +1942,8 @@ async fn expanded_instances_are_paged_in_start_order_and_across_the_cut_of_a_ser
         let mcp = world.mcp(&acme, &anna, &[Scope::McpRead]);
         let search = EventSearch {
             range: Some(TimeRange::new(
-                Some(Utc.with_ymd_and_hms(2027, 3, 1, 0, 0, 0).unwrap()),
-                Some(Utc.with_ymd_and_hms(2027, 3, 10, 0, 0, 0).unwrap()),
+                Some(UtcInstant::from_fields(2027, 3, 1, 0, 0, 0).unwrap()),
+                Some(UtcInstant::from_fields(2027, 3, 10, 0, 0, 0).unwrap()),
             )),
             expand: true,
             ..EventSearch::default()

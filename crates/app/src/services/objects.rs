@@ -7,7 +7,7 @@
 //! into the stored component.
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{
     CalendarId, CalendarUserAddress, ComponentKind, ETag, ErrorKind, EventTime, ExternalKey, ObjectId, ObjectUri,
     PrivilegeSet, RequestContext, ResourcePath, ScheduleTag, SyncToken, Uid,
@@ -41,7 +41,7 @@ pub struct ObjectView {
     /// The size of the stored bytes.
     pub size: u64,
     /// When the object was last changed (`getlastmodified`).
-    pub last_modified: DateTime<Utc>,
+    pub last_modified: UtcInstant,
     /// The iCalendar text, after the projection of the request; `None` when the request did not ask for data.
     pub data: Option<String>,
     /// The viewer's privileges on the object (`current-user-privilege-set`).

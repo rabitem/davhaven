@@ -24,8 +24,8 @@
 //! (`WebhookDelivery::details`); the summary comes from the iCalendar layer through [`CalendarBackend`], so no
 //! adapter parses calendar data and the restriction cannot be bypassed by a handler that loads objects itself.
 
-use chrono::{DateTime, Utc};
 use davhaven_domain::events::ObjectChangeKind;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{CalendarKind, Classification, Envelope, EventPayload, ObjectId, TenantId};
 use davhaven_ports::{StoreError, TxMode};
 use serde_json::{Value, json};
@@ -60,8 +60,8 @@ fn objects_of(envelope: &Envelope) -> Vec<ObjectId> {
 struct Candidate {
     id: ObjectId,
     restricted: bool,
-    start: Option<DateTime<Utc>>,
-    end: Option<DateTime<Utc>>,
+    start: Option<UtcInstant>,
+    end: Option<UtcInstant>,
     recurring: bool,
     /// The iCalendar text, for objects whose summary may be shown.
     data: Option<String>,

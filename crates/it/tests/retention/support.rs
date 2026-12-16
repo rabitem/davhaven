@@ -11,7 +11,6 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::Duration as ChronoDuration;
 use davhaven_testkit::davhaven_app::{AppConfig, AppCore, AppDeps};
 use davhaven_testkit::davhaven_domain::audit::KeyRotationAudit;
 use davhaven_testkit::davhaven_domain::{
@@ -29,6 +28,7 @@ use davhaven_testkit::davhaven_ports::{
     StoreError, SystemTx, TemplateName, TemplateRenderer, Tx, TxMode,
 };
 use davhaven_testkit::davhaven_store_memory::database::MemoryDatabase;
+use davhaven_testkit::time::SignedDuration as Elapsed;
 use url::Url;
 use uuid::Uuid;
 
@@ -225,7 +225,7 @@ impl World {
 
     /// Moves the clock forward by whole days.
     pub(crate) fn advance_days(&self, days: i64) {
-        self.clock.advance(ChronoDuration::days(days));
+        self.clock.advance(davhaven_testkit::time::days(days));
     }
 
     fn id<T: From<Uuid>>(&self) -> T {
@@ -390,7 +390,7 @@ impl World {
 
     /// The calendars and principals that are deleted and still waiting for their purge, whatever their age.
     pub(crate) async fn awaiting_purge(&self) -> (Vec<(TenantId, PrincipalId)>, Vec<(TenantId, CalendarId)>) {
-        let later = self.clock.now() + ChronoDuration::days(36_500);
+        let later = self.clock.now() + davhaven_testkit::time::days(36_500);
         let mut system = self.db.store().begin_system().await.unwrap();
         let principals = system.retention().due_principals(later, 100).await.unwrap();
         let calendars = system.retention().due_calendars(later, 100).await.unwrap();
@@ -441,7 +441,7 @@ impl World {
             uid: Uid::parse("retention-test").unwrap(),
             component: ComponentKind::Event,
             first_start: Some(now),
-            last_end: Some(now + ChronoDuration::hours(1)),
+            last_end: Some(now + Elapsed::from_hours(1)),
             is_recurring: false,
             is_scheduling: false,
             organizer: None,

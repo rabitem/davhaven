@@ -665,7 +665,7 @@ fn is_local_url(urls: &PublicUrls, tenant: &Tenant, address: &CalendarUserAddres
 /// login name that it names.
 enum Resolution {
     /// A mail address that a stored address of a principal matches.
-    Stored(Principal),
+    Stored(Box<Principal>),
     /// A `urn:uuid` address, which names the principal by id.
     Id(PrincipalId),
     /// A principal URL of this deployment or the login address of a mail address in the login domain, which name the
@@ -710,7 +710,7 @@ pub(crate) async fn find_by_addresses(
     for address in wanted {
         let resolution = match address.kind() {
             AddressKind::Mailto => match (stored.remove(address), address.email(), &tenant.login_domain) {
-                (Some(principal), _, _) => Resolution::Stored(principal),
+                (Some(principal), _, _) => Resolution::Stored(Box::new(principal)),
                 (None, Some(email), Some(domain))
                     if tenant.settings.login_address_is_cua && email.domain() == domain.as_str() =>
                 {
@@ -768,7 +768,7 @@ pub(crate) async fn find_by_addresses(
         .into_iter()
         .filter_map(|(address, resolution)| {
             let principal = match resolution {
-                Resolution::Stored(principal) => Some(principal),
+                Resolution::Stored(principal) => Some(*principal),
                 Resolution::Id(id) => by_id.get(&id).cloned(),
                 Resolution::Name(name) => by_name.get(&name).cloned(),
                 Resolution::Nobody => None,
@@ -1326,7 +1326,7 @@ impl PrincipalServiceImpl {
 
 #[cfg(test)]
 mod tests {
-    use chrono::DateTime;
+    use davhaven_domain::time::UtcInstant;
     use davhaven_domain::{Email, Locale, TenantId, TenantSettings, TenantSlug, TenantStatus};
     use uuid::Uuid;
 
@@ -1341,8 +1341,8 @@ mod tests {
             status: TenantStatus::Active,
             settings: TenantSettings::default()
                 .modified(|settings| settings.login_address_is_cua = login_address_is_cua),
-            created_at: DateTime::UNIX_EPOCH,
-            updated_at: DateTime::UNIX_EPOCH,
+            created_at: UtcInstant::UNIX_EPOCH,
+            updated_at: UtcInstant::UNIX_EPOCH,
             version: 1,
         }
     }
@@ -1361,8 +1361,8 @@ mod tests {
             status: PrincipalStatus::Active,
             deleted_at: None,
             credential_generation: 0,
-            created_at: DateTime::UNIX_EPOCH,
-            updated_at: DateTime::UNIX_EPOCH,
+            created_at: UtcInstant::UNIX_EPOCH,
+            updated_at: UtcInstant::UNIX_EPOCH,
             version: 1,
         }
     }

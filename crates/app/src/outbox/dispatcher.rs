@@ -36,8 +36,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use davhaven_domain::events::MailFailurePayload;
+use davhaven_domain::time::UtcInstant;
 use davhaven_domain::{AuditActor, Envelope, EventId, EventPayload, EventType, OutboxId};
 use davhaven_ports::{
     HandlerError, NewOutbox, OutboxClaim, OutboxFailure, OutboxHandler, OutboxKey, OutboxMessage, OutboxRecord,
@@ -93,11 +93,11 @@ pub fn backoff_delay(config: &OutboxConfig, attempts: u32) -> Duration {
 }
 
 /// The time `delay` after `now`, saturating at the end of time.
-fn after_now(now: DateTime<Utc>, delay: Duration) -> DateTime<Utc> {
-    chrono::Duration::from_std(delay)
+fn after_now(now: UtcInstant, delay: Duration) -> UtcInstant {
+    davhaven_domain::time::SignedDuration::try_from(delay)
         .ok()
-        .and_then(|delay| now.checked_add_signed(delay))
-        .unwrap_or(DateTime::<Utc>::MAX_UTC)
+        .and_then(|delay| now.checked_add(delay))
+        .unwrap_or(UtcInstant::MAX)
 }
 
 /// A count or an age as a gauge value (saturating far beyond anything an operator reads).
@@ -129,12 +129,12 @@ enum Outcome {
     Done,
     Retry {
         error: String,
-        at: DateTime<Utc>,
+        at: UtcInstant,
     },
     /// Nothing was attempted: due again at `at`, and the claim does not count.
     Defer {
         note: String,
-        at: DateTime<Utc>,
+        at: UtcInstant,
     },
     Dead {
         error: String,
@@ -282,7 +282,7 @@ impl OutboxDispatcher {
         let now = self.core.deps().clock.now();
         let age = stats
             .oldest_pending_at
-            .map_or(0.0, |due| gauge_value((now - due).num_seconds().max(0)));
+            .map_or(0.0, |due| gauge_value((now - due).as_secs().max(0)));
         metrics::gauge!(PENDING).set(gauge_value(stats.pending));
         metrics::gauge!(IN_FLIGHT).set(gauge_value(stats.in_flight));
         metrics::gauge!(OLDEST_PENDING_AGE_SECONDS).set(age);
