@@ -221,6 +221,12 @@ EOF
   grep -q "rust:1x99x1-bookworm@sha256:${a}" "${dir}/three.yml" || { echo "self-test: the dots of a name matched any character" >&2; return 1; }
   grep -q "rust:1.99.1-bookworm@sha256:${c}" "${dir}/three.yml" || { echo "self-test: the pin that was stale was not rewritten" >&2; return 1; }
   grep -q 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' "${dir}/one.yml" || { echo "self-test: an action pin was touched" >&2; return 1; }
+  # A CI registry expression must leave the canonical pin visible and survive a digest refresh.
+  local prefix="\${{ !vars.CI_RUNS_ON && github.run_attempt == '1' && 'mirror.gcr.io/library/' || '' }}"
+  printf 'image: %srust:1.99.1-bookworm@sha256:%s\n' "${prefix}" "${a}" >"${dir}/mirror.yml"
+  PIN_FILES="${dir}/mirror.yml" update >/dev/null || { echo "self-test: mirror update failed" >&2; return 1; }
+  grep -Fxq "image: ${prefix}rust:1.99.1-bookworm@sha256:${c}" "${dir}/mirror.yml" \
+    || { echo "self-test: the mirror must share the original pin and keep its prefix" >&2; return 1; }
   echo "image-pins self-test passed"
 }
 
