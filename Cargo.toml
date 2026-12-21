@@ -72,7 +72,7 @@ utoipa-axum = "=0.3.0"
 # Protocols and formats.
 base64 = "=0.23.1"
 calcard = { package = "calcard-next", version = "=3.0.1", default-features = false }
-jiff-tzdb = "=0.1.10"
+jiff-tzdb = "=1.0.0"
 jiff = { version = "=0.2.46", default-features = false, features = ["std", "serde", "tzdb-bundle-always"] }
 humantime-serde = "=1.1.1"
 ipnet = { version = "=2.12.3", features = ["serde"] }
