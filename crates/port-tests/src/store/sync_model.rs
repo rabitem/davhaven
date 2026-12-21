@@ -335,7 +335,7 @@ async fn create_calendar(db: &Db, world: World, index: u128) -> Result<(), davha
 
 /// The scripts of a run: the committed regressions first, then a deterministic sample of generated ones. Generated
 /// here, in synchronous code, because the strategy and the runner of `proptest` are not `Send`.
-fn scripts() -> Vec<Vec<Op>> {
+fn scripts(checks: &mut Checks) -> Vec<Vec<Op>> {
     let mut scripts: Vec<Vec<Op>> = REGRESSIONS.iter().map(|steps| steps.to_vec()).collect();
     let config = Config::default();
     let mut runner = TestRunner::deterministic();
@@ -343,7 +343,10 @@ fn scripts() -> Vec<Vec<Op>> {
     for _ in 0..config.cases {
         match strategy.new_tree(&mut runner) {
             Ok(tree) => scripts.push(tree.current()),
-            Err(_) => break,
+            Err(reason) => {
+                checks.fail(format!("generating a sync script failed: {reason}"));
+                break;
+            }
         }
     }
     scripts
@@ -352,8 +355,19 @@ fn scripts() -> Vec<Vec<Op>> {
 /// The change log behaves like its model for the committed regression scripts and for a deterministic sample of
 /// generated ones.
 pub(super) async fn changes_match_a_model(db: &Db, checks: &mut Checks) -> Outcome {
-    let world = seed(db).await?;
-    for (index, steps) in (0_u128..).zip(scripts()) {
+    // An epoch bump rewrites every calendar in the tenant. Retaining completed scripts makes that
+    // work quadratic. Reseed only between independent scripts, after checking every token. The
+    // default run (regressions plus 256 generated scripts) also crosses this boundary on both stores.
+    const SCRIPTS_PER_WORLD: u128 = 256;
+    let mut world = seed(db).await?;
+    for (index, steps) in (0_u128..).zip(scripts(checks)) {
+        if index != 0 && index.is_multiple_of(SCRIPTS_PER_WORLD) {
+            let mut tx = system(db).await?;
+            tx.tenants().delete(world.a).await?;
+            tx.tenants().delete(world.b).await?;
+            tx.commit().await?;
+            world = seed(db).await?;
+        }
         run_script(db, checks, world, index, &steps).await?;
         if !checks.is_clean() {
             // The first failing script is the report; the next ones would only repeat the symptom.

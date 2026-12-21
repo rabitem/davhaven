@@ -73,6 +73,9 @@ jobs:
     env:
       DATABASE_URL: postgres://davhaven:davhaven@postgres:5432/davhaven
       PROPTEST_CASES: "20000"
+      # Cross-crate LTO for 87 test binaries can consume the whole job before the first case.
+      # Keep release optimizations here and leave the shipped binary's profile untouched.
+      CARGO_PROFILE_RELEASE_LTO: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

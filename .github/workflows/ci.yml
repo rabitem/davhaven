@@ -150,6 +150,7 @@ jobs:
         run: |
           bash scripts/image-pins.sh --self-test
           bash scripts/image-pins.sh agree
+          bash scripts/registry-digest.sh --self-test
       # supply-chain: dependencies and the workflows themselves.
       - name: Advisories, bans, licenses and sources
         if: ${{ !cancelled() && matrix.group == 'supply-chain' }}
