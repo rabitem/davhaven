@@ -206,7 +206,7 @@ jobs:
           docker push "${TAG}" | tee "${RUNNER_TEMP}/push.log"
           pushed="$(sed -n 's/^.*digest: \(sha256:[0-9a-f]\{64\}\) size:.*$/\1/p' "${RUNNER_TEMP}/push.log" | tail -n 1)"
           # What the registry holds under the tag now, not what the local image store remembers.
-          digest="$(docker buildx imagetools inspect "${TAG}" --format '{{.Manifest.Digest}}')"
+          digest="$(bash source/scripts/registry-digest.sh "${TAG}")"
           if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "no digest for ${TAG} after the push: ${digest}" >&2
             exit 1

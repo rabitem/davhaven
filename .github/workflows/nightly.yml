@@ -61,11 +61,11 @@ jobs:
           POSTGRES_USER: davhaven
           POSTGRES_PASSWORD: davhaven
           POSTGRES_DB: davhaven
-          # Recycle WAL sooner so the 20k-case fixture fits its 2 GiB tmpfs.
+          # The 20k-case database can exceed 2 GiB even with early checkpoints.
+          # Keep its files on the disposable PostgreSQL image volume, outside the memory cap.
           POSTGRES_INITDB_ARGS: "--set=max_wal_size=256MB --set=checkpoint_timeout=1min"
         options: >-
           --cpus 2 --memory 3g --memory-swap 3g --cpu-shares 256 --oom-score-adj 500 --pids-limit 1024
-          --tmpfs /var/lib/postgresql:rw,size=2g
           --health-cmd "pg_isready -U davhaven -d davhaven"
           --health-interval 5s
           --health-timeout 5s
@@ -73,6 +73,9 @@ jobs:
     env:
       DATABASE_URL: postgres://davhaven:davhaven@postgres:5432/davhaven
       PROPTEST_CASES: "20000"
+      # Cross-crate LTO for 87 test binaries can consume the whole job before the first case.
+      # Keep release optimizations here and leave the shipped binary's profile untouched.
+      CARGO_PROFILE_RELEASE_LTO: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
