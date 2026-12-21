@@ -108,7 +108,7 @@ figment = { version = "=0.10.19", features = ["env", "toml"] }
 thiserror = "=2.0.21"
 
 # Observability.
-metrics = "=0.24.6"
+metrics = "=0.25.1"
 metrics-exporter-prometheus = { version = "=0.18.3", default-features = false }
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
 opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["grpc-tonic", "trace"] }
