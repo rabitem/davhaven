@@ -5,10 +5,8 @@
 //! protections of PLAN 2.15 that a tower layer cannot enforce because they act before a request exists:
 //!
 //! * **`header_read_timeout`**: a client that does not finish its request headers in time is disconnected (slowloris).
-//!   hyper's own timer starts only when it reads the head of an HTTP/1 request, *after* it has detected which protocol the
-//!   client speaks, and detection waits for the first bytes with no timer at all. So the timer is not enough: a client
-//!   that connects and sends nothing, or a part of the HTTP/2 preface, or the whole preface and then nothing, would hold
-//!   its socket for ever. Every connection therefore also has an **idle watchdog** ([`Activity`]): a connection with no
+//!   Hyper's header timer covers HTTP/1 and protocol detection, but not a peer that completes the HTTP/2 preface
+//!   and never starts a request. Every connection also has an **idle watchdog** ([`Activity`]): a connection with no
 //!   request in flight for `header_read_timeout` is closed, whatever protocol it speaks, whether it never sent a request
 //!   or finished its last one. A request that is being handled (or whose response body is still being sent) is not idle,
 //!   so a slow handler is never cut off by it; the request timeout of the edge bounds those.
@@ -345,6 +343,88 @@ fn connection_service(
 /// The error of a connection of the auto-detecting builder.
 type ConnectionError = Box<dyn std::error::Error + Send + Sync>;
 
+/// hyper-util 0.1.22 detects HTTP/2 through hyper's HTTP/1 parser. It recognises the complete preface,
+/// but can reject a fragment as an invalid HTTP/1 version before the rest arrives. Hold only a matching
+/// prefix on the first read, inside the existing header and idle deadlines. Hand all bytes back to hyper
+/// as soon as the protocol is unambiguous. Later reads and all writes go directly to the transport.
+struct PrefaceIo<I> {
+    inner: I,
+    prefix: [u8; HTTP2_PREFACE.len()],
+    filled: usize,
+    detecting: bool,
+}
+
+const HTTP2_PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+impl<I> PrefaceIo<I> {
+    fn new(inner: I) -> Self {
+        Self {
+            inner,
+            prefix: [0; HTTP2_PREFACE.len()],
+            filled: 0,
+            detecting: true,
+        }
+    }
+}
+
+impl<I: hyper::rt::Read + Unpin> hyper::rt::Read for PrefaceIo<I> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        mut dst: hyper::rt::ReadBufCursor<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        if !this.detecting && this.filled == 0 {
+            return Pin::new(&mut this.inner).poll_read(cx, dst);
+        }
+        if dst.remaining() == 0 {
+            return Poll::Ready(Ok(()));
+        }
+        while this.detecting {
+            let (_, free) = this.prefix.split_at_mut(this.filled);
+            let mut buf = hyper::rt::ReadBuf::new(free);
+            std::task::ready!(Pin::new(&mut this.inner).poll_read(cx, buf.unfilled()))?;
+            let n = buf.filled().len();
+            this.filled += n;
+            let (prefix, rest) = this.prefix.split_at(this.filled);
+            this.detecting = n != 0 && !rest.is_empty() && HTTP2_PREFACE.starts_with(prefix);
+        }
+
+        // Even a small destination or EOF in the middle of the preface must not lose bytes.
+        let count = this.filled.min(dst.remaining());
+        dst.put_slice(this.prefix.split_at(count).0);
+        this.prefix.copy_within(count..this.filled, 0);
+        this.filled -= count;
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl<I: hyper::rt::Write + Unpin> hyper::rt::Write for PrefaceIo<I> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write(cx, buf)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.inner.is_write_vectored()
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[std::io::IoSlice<'_>],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.inner).poll_write_vectored(cx, bufs)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
 /// Prepares the service of one connection on `io`: the hyper connection (not yet polled) and the activity its watchdog
 /// reads. The connection can be watched by a [`GracefulShutdown`].
 pub fn prepare<I>(
@@ -361,7 +441,9 @@ where
 {
     let activity = Arc::new(Activity::new());
     let service = service_fn(connection_service(app, peer, Arc::clone(&activity)));
-    let connection = builder.serve_connection_with_upgrades(io, service).into_owned();
+    let connection = builder
+        .serve_connection_with_upgrades(PrefaceIo::new(io), service)
+        .into_owned();
     (connection, activity)
 }
 
@@ -674,7 +756,7 @@ mod tests {
         assert!(!finishes(&mut task, Duration::from_secs(9)).await);
         assert!(
             finishes(&mut task, Duration::from_secs(2)).await,
-            "protocol detection waits for the first bytes with no timer of its own: the watchdog must end the connection"
+            "a silent peer must be disconnected after the header read timeout"
         );
     }
 
@@ -684,6 +766,68 @@ mod tests {
         client.write_all(b"PRI * HTTP/2.0\r\n").await.unwrap();
         assert!(!finishes(&mut task, Duration::from_secs(9)).await);
         assert!(finishes(&mut task, Duration::from_secs(2)).await);
+    }
+
+    #[tokio::test]
+    async fn small_reads_preserve_the_prefix_at_eof_and_all_following_bytes() {
+        for input in [
+            b"PRI * HTTP/2.0\r\n".as_slice(),
+            b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\nnext frame",
+            b"PROPFIND /dav/ HTTP/1.1\r\nHost: x\r\n\r\n",
+        ] {
+            let mut reader = TokioIo::new(PrefaceIo::new(TokioIo::new(input)));
+            let mut received = Vec::new();
+            let mut chunk = [0; 3];
+            loop {
+                let n = reader.read(&mut chunk).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                received.extend_from_slice(&chunk[..n]);
+            }
+            assert_eq!(received, input);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn fragments_do_not_restart_the_header_deadline() {
+        let (mut client, mut task) = in_memory(limits(16 * 1024));
+        for part in ["PRI ", "* HTTP/", "2.0\r\n"] {
+            client.write_all(part.as_bytes()).await.unwrap();
+            assert!(!finishes(&mut task, Duration::from_secs(3)).await);
+        }
+        assert!(finishes(&mut task, Duration::from_secs(2)).await);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_split_http2_preface_reaches_the_http2_server() {
+        let preface = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+        for split in 1..preface.len() {
+            let (mut client, mut task) = in_memory(limits(16 * 1024));
+            let (first, rest) = preface.split_at(split);
+            client.write_all(first).await.unwrap();
+            // Let the server consume the first fragment before the second is available.
+            assert!(!finishes(&mut task, Duration::from_secs(1)).await, "split at {split}");
+            client.write_all(rest).await.unwrap();
+            client.write_all(b"\0\0\0\x04\0\0\0\0\0").await.unwrap(); // Empty client SETTINGS.
+            let mut frame = [0; 9];
+            client.read_exact(&mut frame).await.unwrap();
+            assert_eq!(frame[3], 4, "expected server SETTINGS after split at {split}");
+            drop(client);
+            task.await.unwrap();
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_short_http1_request_does_not_wait_for_a_full_preface() {
+        let (mut client, mut task) = in_memory(limits(16 * 1024));
+        client.write_all(b"P").await.unwrap();
+        assert!(!finishes(&mut task, Duration::from_secs(1)).await);
+        client.write_all(b"OST /ok HTTP/1.0\r\n\r\n").await.unwrap();
+        let mut response = Vec::new();
+        client.read_to_end(&mut response).await.unwrap();
+        assert!(String::from_utf8_lossy(&response).starts_with("HTTP/1.0 405"));
+        task.await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]
