@@ -313,6 +313,7 @@ impl HttpTransport {
     pub fn new(base: Url) -> Result<Self, TransportError> {
         INSTALL_TLS_PROVIDER.call_once(|| {
             // Another component may have installed a provider already; either one is fine for tests.
+            #[expect(deprecated, reason = "R11 requires ring as the only rustls provider")]
             drop(rustls::crypto::ring::default_provider().install_default());
         });
         let client = reqwest::Client::builder()
