@@ -60,6 +60,7 @@ pub use error::ServerError;
 /// already stays.
 pub fn install_crypto_provider() {
     // An error means that a provider is installed already, which is what this function wants to achieve.
+    #[expect(deprecated, reason = "R11 requires ring as the only rustls provider")]
     drop(rustls::crypto::ring::default_provider().install_default());
 }
 

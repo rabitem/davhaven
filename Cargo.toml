@@ -55,7 +55,7 @@ http = "=1.6.0"
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.1", features = ["http1", "http2", "server"] }
 hyper-util = { version = "=0.1.21", features = ["http1", "http2", "server", "server-auto", "server-graceful", "service", "tokio"] }
-tokio = "=1.54.1"
+tokio = "=1.54.2"
 tokio-util = "=0.7.20"
 tower = { version = "=0.5.3", features = ["limit", "load-shed", "timeout", "util"] }
 tower-http = { version = "=0.7.1", features = ["catch-panic", "cors", "limit", "request-id", "sensitive-headers", "set-header", "timeout", "trace", "util"] }
@@ -72,7 +72,7 @@ utoipa-axum = "=0.3.0"
 # Protocols and formats.
 base64 = "=0.23.1"
 calcard = { package = "calcard-next", version = "=3.0.1", default-features = false }
-jiff-tzdb = "=0.1.10"
+jiff-tzdb = "=1.0.0"
 jiff = { version = "=0.2.46", default-features = false, features = ["std", "serde", "tzdb-bundle-always"] }
 humantime-serde = "=1.1.1"
 ipnet = { version = "=2.12.3", features = ["serde"] }
@@ -80,14 +80,14 @@ lettre = { version = "=0.11.26", default-features = false, features = ["builder"
 minijinja = { version = "=3.1.0", features = ["fuel", "json", "loop_controls", "serde", "urlencode"] }
 percent-encoding = "=2.3.2"
 quick-xml = "=0.42.0"
-rmcp = { version = "=3.12.1", default-features = false, features = ["macros", "schemars", "server", "transport-streamable-http-server"] }
+rmcp = { version = "=3.14.0", default-features = false, features = ["macros", "schemars", "server", "transport-streamable-http-server"] }
 rrule = "=0.14.0"
 url = { version = "=2.5.9", features = ["serde"] }
 uuid = { version = "=1.29.3", features = ["serde", "v5", "v7"] }
 
 # Storage, mail and outbound HTTP. TLS is rustls with the ring provider only (R11).
 reqwest = { version = "=0.13.5", default-features = false, features = ["http2", "rustls-no-provider"] }
-rustls = { version = "=0.23.47", default-features = false, features = ["logging", "ring", "std", "tls12"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["logging", "ring", "std", "tls12"] }
 sqlx = { version = "=0.9.1", default-features = false, features = ["derive", "json", "macros", "migrate", "postgres", "runtime-tokio", "tls-rustls-ring-native-roots", "uuid"] }
 
 # Security.
@@ -108,8 +108,8 @@ figment = { version = "=0.10.19", features = ["env", "toml"] }
 thiserror = "=2.0.21"
 
 # Observability.
-metrics = "=0.24.6"
-metrics-exporter-prometheus = { version = "=0.18.3", default-features = false }
+metrics = "=0.25.1"
+metrics-exporter-prometheus = { version = "=0.19.0", default-features = false }
 opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
 opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["grpc-tonic", "trace"] }
 opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["rt-tokio", "trace"] }

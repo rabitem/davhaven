@@ -220,6 +220,7 @@ fn operation(purpose: HttpPurpose) -> &'static str {
 /// Installs the ring crypto provider as the process default, which reqwest (built with `rustls-no-provider`)
 /// needs. An error only says that a provider is installed already.
 fn install_crypto_provider() {
+    #[expect(deprecated, reason = "R11 requires ring as the only rustls provider")]
     drop(rustls::crypto::ring::default_provider().install_default());
 }
 

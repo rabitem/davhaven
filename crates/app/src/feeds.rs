@@ -131,7 +131,7 @@ impl Identity<'_> {
         // What renders the document: this build and the time zone database of its `VTIMEZONE` components.
         text(&mut out, "build", env!("CARGO_PKG_VERSION"));
         text(&mut out, "revision", REVISION);
-        text(&mut out, "tzdb", jiff_tzdb::VERSION.unwrap_or("unknown"));
+        text(&mut out, "tzdb", jiff_tzdb::VERSION);
         let _ = writeln!(out, "tenant={}", self.tenant);
         let _ = writeln!(out, "mode={}", self.mode.as_str());
         let _ = writeln!(
