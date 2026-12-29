@@ -480,9 +480,11 @@ pub struct FreeBusyOutput {
 pub struct WorkingHours {
     /// The start of the working day in the given time zone, for example `09:00:00`.
     #[schema(value_type = String)]
+    #[schemars(with = "String", extend("format" = "partial-time"))]
     pub start: WallTime,
     /// The end of the working day in the given time zone, for example `17:00:00`.
     #[schema(value_type = String)]
+    #[schemars(with = "String", extend("format" = "partial-time"))]
     pub end: WallTime,
 }
 
