@@ -55,6 +55,7 @@ impl EventTimeError {
 pub struct EventTimeRepr {
     /// An all-day date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>", extend("format" = "date"))]
     pub date: Option<CivilDate>,
     /// A date and time of day, local or UTC (see the type documentation).
     #[serde(default, skip_serializing_if = "Option::is_none")]
