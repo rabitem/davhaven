@@ -765,7 +765,7 @@ name = "davhaven-domain"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "jiff 0.2.46",
+ "jiff 1.1.0",
  "jiff-tzdb 1.0.0",
  "percent-encoding",
  "proptest",
@@ -875,7 +875,7 @@ dependencies = [
  "calcard-next",
  "davhaven-domain",
  "hmac",
- "jiff 0.2.46",
+ "jiff 1.1.0",
  "proptest",
  "sha2",
  "thiserror",
@@ -1004,7 +1004,7 @@ dependencies = [
  "getrandom 0.4.4",
  "hmac",
  "http",
- "jiff 0.2.46",
+ "jiff 1.1.0",
  "metrics",
  "schemars",
  "secrecy",
@@ -1048,7 +1048,7 @@ dependencies = [
  "davhaven-port-tests",
  "davhaven-ports",
  "http",
- "jiff 0.2.46",
+ "jiff 1.1.0",
  "schemars",
  "secrecy",
  "serde",
@@ -2144,6 +2144,7 @@ checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
 dependencies = [
  "jiff-core 1.1.0",
  "jiff-static 1.1.0",
+ "jiff-tzdb 1.0.0",
  "log",
  "portable-atomic",
  "portable-atomic-util",
