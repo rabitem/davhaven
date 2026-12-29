@@ -1,6 +1,6 @@
 //! The `Clock` port and the system clock.
 //!
-//! Time reaches the application only through [`Clock`] (`ENGINEERING_RULES` R9): `jiff::Timestamp::now`, `jiff::Zoned::now` and
+//! Time reaches the application only through [`Clock`] (`ENGINEERING_RULES` R9): `jiff::Timestamp::now`, `jiff::ZonedDateTime::now` and
 //! `SystemTime::now` are disallowed everywhere except in [`SystemClock`]. Tests use the `ManualClock` of the
 //! `testing` feature and move time explicitly.
 
