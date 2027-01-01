@@ -12,7 +12,7 @@
 # * The revision is mandatory: `docker build --build-arg REVISION=<git sha>`. The release workflow passes
 #   it; a build without it fails in the first stage instead of producing an image nobody can trace.
 
-FROM rust:1.99.1-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS build
+FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS build
 ARG REVISION
 # Use the image's toolchain as is; rust-toolchain.toml would otherwise pull in clippy, rustfmt and llvm-tools.
 # DAVHAVEN_REVISION is read at compile time: the entity tag of a subscription feed carries it, so that a release that
